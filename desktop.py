@@ -286,7 +286,7 @@ def worker():
   except Exception as ex:
    active.clear();events.put(('offline' if isinstance(ex,OSError) else 'error',str(ex)))
 
-app=Tk();app.title('Shiny Counter   ·   0.10.0-beta.3');app.geometry('880x670');app.minsize(760,510)
+app=Tk();app.title('Shiny Counter   ·   0.10.0-beta.4');app.geometry('880x670');app.minsize(760,510)
 
 pref=rootdir/'theme.txt'
 light=True
@@ -877,6 +877,7 @@ def edit(t=None):
  def describe(*args):
   key=GAMES[game.get()][method.get()]
   info={'starter':'御三家选择界面按轮计数，切换三只不应加三次','gb':'开场训练家背影与消息框，仅计轮。第一世代不显示闪光。','sw':'等待对战操作菜单与敌方血条。训练家战也可能计入。','legacy':'第三世代 · 红宝石、蓝宝石、绿宝石、火红、叶绿','custom':'已保存区域' if reference[0] else '选好来源后，点击下方「采集特征」','horde':'五个敌方血条出现后计 1 轮，总数加 5','sos':'检测双血条重新出现。使用招式后界面恢复可能误计。','pla':'仅统计战斗，不统计地图刷新、群体数量或直接投球','adventure':'粉色选择带走宝可梦页面出现时计 1 轮','egg4':'检测孵化背景和底部消息框','sm':'根据对话框推测进战，战斗内消息可能重复','lg':'根据捕捉菜单判断，不统计连锁成功次数'}
+  info['raid']='请在进入红白组队界面前启动。首领登场计 1 场，胜负均计，取消组队不计。'
   info['egg8']='在孵蛋动画开始前启动。破壳后进入金色画面时计 1 只，无需停留在结果对话框。'
   info['bw_grass']='每场计 1 轮，双打额外加 1 只。总轮数包含双打轮数。'
   for box in double_boxes:
@@ -1198,6 +1199,19 @@ if test:
    ([egg8]*2+[reveal]*2,1),
    ([egg8]*4+[np.zeros_like(egg8)]*16+[reveal]*6,0)]:
    assert sum(d8.feed(frame) for frame in seq)==expected_hits
+  # Both solo and online lobbies should arm only one encounter.
+  lobby=np.full((180,320,3),245,np.uint8)
+  for y in range(180):lobby[y,:round(215-.46*y)]=(85,65,235)
+  boss=np.full_like(lobby,(50,15,80))
+  boss[8:17,134:182]=224;boss[20:23,115:205]=(15,218,66)
+  blank=np.zeros_like(lobby)
+  draid=ResearchDetector(dict(generation=8,rule='raid'))
+  def run_raid(seq):return sum(draid.feed(frame) for frame in seq)
+  assert run_raid([boss]*4+[lobby]+[boss]*4)==0
+  assert run_raid([lobby]*4+[blank]*40+[lobby]*3+[boss]+[blank]*3)==0
+  assert run_raid([boss]*18+([blank]*32+[boss]*12)*4)==1
+  assert run_raid([lobby]*3+[blank]*30+[boss]*20)==1
+  assert run_raid([boss]*8+[blank]*40)==0
   legacy_grass=dict(rule='bw',method='深色草丛（按轮）',counts=[28,0])
   upgrade_grass(legacy_grass)
   assert total_count(legacy_grass)==28 and legacy_grass['doubles']==[0,0]

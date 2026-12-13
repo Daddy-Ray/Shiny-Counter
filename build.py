@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "0.10.0-beta.3"
+VERSION = "0.10.0-beta.4"
 NAME = f"Shiny-Counter-v{VERSION}-Windows-x64"
 APP = "ShinyDesktop"
 

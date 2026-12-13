@@ -238,9 +238,7 @@ def signal(im,kind,ref=None):
  if kind=='adventure':
   return (colored(4,40,58,110,2,24)>.72 and dark(158,12,159,18)>.74
           and pale(20,157,276,14)>.80 and texture(181,53,107,80)>43)
- if kind=='raid':
-  return (colored(0,5,320,55,2,32)>.25 and (dark(0,151,320,24)>.60 or pale(260,120,55,56)>.25) and
-          hp(73,10,170,22,52) and texture(108,4,110,16)>26)
+ if kind=='raid':return raid_boss(im)
  if kind=='sw':
   return (hp(218,5,102,28,40) and pale(213,3,104,21)>.32 and pale(258,120,55,55)>.25 and
           texture(218,4,94,24)>30)
@@ -259,6 +257,27 @@ def hatch7_phase(frame):
  if r-g>32:return 1
  if g>208 and r-g<28:return 2
  return 0
+
+def raid_lobby(frame):
+ # At 320x180 the red/white divider runs from x=215 to x=132.
+ # Read both sides of its slope away from the raid silhouette and buttons.
+ def red(tile):
+  b,g,r=tile.astype(np.int16).transpose(2,0,1)
+  return (r>135)&(r-g>62)&(r-b>54)
+ if red(frame[28:105:4,107:154:4]).mean()<.72:return False
+ for y,x in ((23,204),(65,185),(107,165)):
+  band=frame[y-7:y+7:2]
+  if red(band[:,x-33:x-9:2]).mean()<.74:return False
+  right=band[:,x+9:x+33:2].astype(np.int16)
+  if ((right.min(2)>148)&(np.ptp(right,axis=2)<59)).mean()<.68:return False
+ return True
+
+def raid_boss(frame):
+ # A thin, near-full green meter below a bright, centred raid boss name.
+ # Avoid the message box, ally panels, OBS counters and species artwork.
+ if not green(frame,102,11,116,22,73):return False
+ title=frame[4:20,111:209]
+ return bool((title.min(2)>149).sum()>44 and title.std()>30)
 
 def hatch8_phase(frame):
  # Sword/Shield: pale egg on coral, then the golden reveal. The result
@@ -314,6 +333,18 @@ class ResearchDetector:
    if padded and image[:margin//2].mean()<18 and image[-(margin//2):].mean()<18:
     image=image[margin:margin+round(w*.6)]
   frame=screen(image,self.gen)
+  if self.kind=='raid':
+   # A fresh lobby is the only event that re-arms a counted raid.
+   # Box selection, loading, battle camera cuts and results never count.
+   if not self.ready:
+    self.visible=self.visible+1 if raid_lobby(frame) else 0
+    if self.visible>=2:
+     self.ready=True;self.visible=0
+    return False
+   self.visible=self.visible+1 if raid_boss(frame) else 0
+   if self.visible<2:return False
+   self.ready=False;self.visible=0
+   return True
   if self.kind=='bw_grass':
    size=grass_size(frame)
    if not size:

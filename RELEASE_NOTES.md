@@ -1,7 +1,8 @@
-## Shiny Counter 0.10.0-beta.3
+## Shiny Counter 0.10.0-beta.4
 
-下载 **Shiny-Counter-v0.10.0-beta.3-Windows-x64.zip**，完整解压后双击 **ShinyDesktop.exe**。
+下载 **Shiny-Counter-v0.10.0-beta.4-Windows-x64.zip**，完整解压后双击 **ShinyDesktop.exe**。
 
+- 修复《剑／盾》极巨团体战在战斗中重复计数的问题。进入组队界面前开启任务，首领登场计 1 场，胜负均计。
 - 修复《剑／盾》连续孵蛋时快速跳过结果文字可能漏计的问题。请在孵蛋动画开始前启动计数。
 - 第五世代深色草丛支持单打加 1 只、双打加 2 只。任务保留总轮数和双打轮数，OBS 显示总只数。旧任务升级后可手动补填过去的双打轮数。
 - 新建任务默认进入第三世代。宝石系列提供野外遇敌、孵蛋和定点领取，火红叶绿提供野外遇敌和定点领取。
@@ -11,4 +12,4 @@
 
 首次使用请先核对几轮。第一、二世代 VC 和第八世代的其他方式仍待充分验证。升级前请先关闭旧版并备份任务和校准文件。
 
-[使用说明](https://github.com/Daddy-Ray/Shiny-Counter/blob/v0.10.0-beta.3/README.md)
+[使用说明](https://github.com/Daddy-Ray/Shiny-Counter/blob/v0.10.0-beta.4/README.md)
