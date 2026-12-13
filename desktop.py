@@ -286,7 +286,7 @@ def worker():
   except Exception as ex:
    active.clear();events.put(('offline' if isinstance(ex,OSError) else 'error',str(ex)))
 
-app=Tk();app.title('Shiny Counter   ·   0.10.0-beta.4');app.geometry('880x670');app.minsize(760,510)
+app=Tk();app.title('Shiny Counter   ·   0.10.0-beta.5');app.geometry('880x670');app.minsize(760,510)
 
 pref=rootdir/'theme.txt'
 light=True
@@ -866,17 +866,25 @@ def edit(t=None):
  if not connected:return config()
  w=page('编辑任务' if t else '新建任务')
  name=StringVar(value=t['name'] if t else '');num=IntVar(value=len(t['sources']) if t else 1)
+ catalog=edit_games(t)
  game=StringVar(value=t.get('game',legacy) if t else legacy)
- method=StringVar(value=t.get('method','宝石野外遇敌') if t else next(iter(GAMES[game.get()])))
+ method=StringVar(value=edit_method(t) if t else next(iter(catalog[game.get()])))
  f=row(w);ttk.Label(f,text='游戏版本  ').pack(side=LEFT)
- games=ttk.Combobox(f,textvariable=game,values=list(GAMES),width=37,state='readonly');games.pack(side=LEFT)
+ games=ttk.Combobox(f,textvariable=game,values=list(catalog),width=37,state='readonly');games.pack(side=LEFT)
  f=row(w);ttk.Label(f,text='刷闪方式  ').pack(side=LEFT)
- methods=ttk.Combobox(f,textvariable=method,values=list(GAMES[game.get()]),width=37,state='readonly');methods.pack(side=LEFT)
+ methods=ttk.Combobox(f,textvariable=method,values=list(catalog[game.get()]),width=37,state='readonly');methods.pack(side=LEFT)
  reference=[t.get('reference') if t else None]
  feedback=ttk.Label(row(w),foreground=dim,wraplength=540);feedback.pack(anchor=W)
  def describe(*args):
-  key=GAMES[game.get()][method.get()]
-  info={'starter':'御三家选择界面按轮计数，切换三只不应加三次','gb':'开场训练家背影与消息框，仅计轮。第一世代不显示闪光。','sw':'等待对战操作菜单与敌方血条。训练家战也可能计入。','legacy':'第三世代 · 红宝石、蓝宝石、绿宝石、火红、叶绿','custom':'已保存区域' if reference[0] else '选好来源后，点击下方「采集特征」','horde':'五个敌方血条出现后计 1 轮，总数加 5','sos':'检测双血条重新出现。使用招式后界面恢复可能误计。','pla':'仅统计战斗，不统计地图刷新、群体数量或直接投球','adventure':'粉色选择带走宝可梦页面出现时计 1 轮','egg4':'检测孵化背景和底部消息框','sm':'根据对话框推测进战，战斗内消息可能重复','lg':'根据捕捉菜单判断，不统计连锁成功次数'}
+  key=catalog[game.get()][method.get()]
+  info={'starter':'御三家选择界面按轮计数，切换三只不应加三次','sw':'等待对战操作菜单与敌方血条。训练家战也可能计入。','legacy':'第三世代 · 红宝石、蓝宝石、绿宝石、火红、叶绿','custom':'已保存区域' if reference[0] else '选好来源后，点击下方「采集特征」','horde':'五个敌方血条出现后计 1 轮，总数加 5','sos':'检测双血条重新出现。使用招式后界面恢复可能误计。','pla':'仅统计战斗，不统计地图刷新、群体数量或直接投球','adventure':'粉色选择带走宝可梦页面出现时计 1 轮','egg4':'检测孵化背景和底部消息框','sm':'根据对话框推测进战，战斗内消息可能重复','lg':'根据捕捉菜单判断，不统计连锁成功次数'}
+  info['gb']='VC · 从战斗外开始，检测野生宝可梦登场和队伍图标，仅计轮。'
+  info['stats1']=info['stats2']='VC · 领取后打开能力信息第一页，停留约 1 秒。每轮只检查一次。'
+  info['egg2']='VC · 在孵蛋前开始，破壳后的结果画面请停留约 1 秒。'
+  info['bd']='从战斗外开始，操作菜单出现计 1 轮。训练家战也可能计入。'
+  info['bd_start']='在打开公文包前开始。选中御三家后，在确认画面停留约 1 秒，首战操作菜单出现计 1 轮。'
+  info['statsBD']='领取后打开宝可梦信息第一页，停留约 1 秒。每轮只检查一次。'
+  info['eggBD']='在孵蛋前开始，破壳后的结果画面请停留约 1 秒。'
   info['raid']='请在进入红白组队界面前启动。首领登场计 1 场，胜负均计，取消组队不计。'
   info['egg8']='在孵蛋动画开始前启动。破壳后进入金色画面时计 1 只，无需停留在结果对话框。'
   info['bw_grass']='每场计 1 轮，双打额外加 1 只。总轮数包含双打轮数。'
@@ -888,7 +896,7 @@ def edit(t=None):
   else:sample.pack_forget()
  def game_changed(*a):
   reference[0]=None
-  methods.configure(values=list(GAMES[game.get()]));methods.current(0);describe()
+  methods.configure(values=list(catalog[game.get()]));methods.current(0);describe()
  games.bind('<<ComboboxSelected>>',game_changed);methods.bind('<<ComboboxSelected>>',describe)
  f=row(w);ttk.Label(f,text='任务名  ').pack(side=LEFT);ttk.Entry(f,textvariable=name,width=25).pack(side=LEFT)
 
@@ -960,7 +968,7 @@ def edit(t=None):
   ss=[s.get() for f,s,n in lines[:num.get()]];ns=[n.get() for f,s,n in lines[:num.get()]]
   if not name.get().strip() or len(set(ss))!=len(ss) or any(s not in sources for s in ss) or not all(n.isdecimal() for n in ns):return notice('无法保存','请填写名称、选择本任务内不重复的采集来源，并输入非负整数。',parent=w)
   if missing(game.get(),ss,lambda:submit()):return
-  rule=GAMES[game.get()][method.get()]
+  rule=catalog[game.get()][method.get()]
   if rule=='custom' and not reference[0]:return notice('缺少特征','请先采集特征。')
   if rule=='bw_grass':
    ds=[v.get().strip() for v in double_values[:num.get()]]
@@ -1079,7 +1087,8 @@ if test:
    if kind=='CreateInput' and kw['inputName']=='草丛测试':
     self.grass_text=kw['inputSettings']['text']
     return {}
-   if kind=='CreateInput':assert kw['inputSettings']=={'text':'23'}
+   if kind=='CreateInput':
+    assert kw['inputSettings']=={'text':'73' if kw['inputName']=='旧任务测试' else '23'}
    if kind=='GetSceneList':return {'scenes':[]}
    if kind=='SetInputName':assert kw['newInputName']=='测试 (2)'
    if kind=='SetInputSettings':assert kw['inputSettings']=={'text':'22'}
@@ -1172,8 +1181,61 @@ if test:
   click('保存任务')
   assert not pages and tasks[0]['sources']==sources and tasks[0]['sprite']=='egg'
   assert tasks[0]['name']=='测试保留' and tasks[0]['rule']=='ds'
-  assert len(GAMES)==13 and len(names)==905
+  assert len(GAMES)==12 and len(names)==905 and PLA not in GAMES
+  assert PLA not in edit_games(None) and 'pla' not in [r for g in GAMES.values() for r in g.values()]
+  original=tasks.pop()
+  for game_name,old_method,rule in [(PLA,'野外／定点（仅进战）','pla'),(VC1,'野外与定点（仅计轮）','gb'),(BDSP,'野外／宝可追踪／地下／定点','bd')]:
+   saved_task=dict(original,name='旧任务测试',game=game_name,method=old_method,rule=rule,generation=int(game_name[0]),counts=[73],sources=['gba0'])
+   tasks[:]=[saved_task]
+   calibrations[calkey(game_name,'gba0')]=[0,0,1,1]
+   edit(saved_task)
+   games_box,methods_box=[c for c in descendants(pages[-1].form) if isinstance(c,ttk.Combobox)][:2]
+   assert games_box.get()==game_name and methods_box.get()==edit_method(saved_task)
+   click('保存任务')
+   assert not pages and saved_task['counts']==[73] and saved_task['rule']==rule
+  tasks.clear()
+  for game_name in (VC1,VC2,BDSP):
+   for label_text,rule in GAMES[game_name].items():
+    if rule=='custom':continue
+    edit();form=pages[-1].form
+    games_box,methods_box,num_box,first_source,*_=[c for c in descendants(form) if isinstance(c,ttk.Combobox)]
+    assert PLA not in games_box.cget('values')
+    games_box.set(game_name);games_box.event_generate('<<ComboboxSelected>>')
+    assert label_text in methods_box.cget('values')
+    methods_box.set(label_text);methods_box.event_generate('<<ComboboxSelected>>')
+    next(c for c in descendants(form) if type(c)==ttk.Entry).insert(0,label_text)
+    first_source.set('gba0');calibrations[calkey(game_name,'gba0')]=[0,0,1,1]
+    click('保存任务')
+    assert not pages and tasks[-1]['rule']==rule and tasks[-1]['game']==game_name
+    tasks.clear()
   assert total_count(dict(counts=[2,3],rule='horde'))==25
+  # Exercise the gates independently of the live game and the OBS connection.
+  scene_bg=np.full((180,320,3),83,np.uint8)
+  fade=np.zeros_like(scene_bg)
+  commands=scene_bg.copy()
+  commands[9:27,238:316]=commands[149:171,4:83]=242
+  for y,color in zip((112,131,151,170),((56,65,215),(75,180,109),(38,178,216),(215,125,91))):
+   commands[y-6:y+7,258:315]=color
+  disc=scene_bg.copy()
+  cv2.circle(disc,(160,72),72,(62,191,79),-1)
+  cv2.circle(disc,(160,72),65,(246,246,246),-1)
+  disc[65:91,147:173]=52;disc[149:174,63:255]=235
+  def sequence(rule,steps):
+   d=ResearchDetector(dict(rule=rule,generation=8))
+   for frame,n,hits in steps:
+    assert sum(bool(d.feed(frame)) for _ in range(n))==hits,rule
+  sequence('bd',[(scene_bg,3,0),(commands,9,1),(scene_bg,36,0),(commands,8,0),
+                 (fade,4,0),(scene_bg,4,0),(commands,3,1)])
+  sequence('bd_start',[(commands,3,0),(disc,5,0),(disc,7,0),(fade,6,0),
+                       (commands,8,1),(scene_bg,32,0),(commands,6,0)])
+  vc=np.full_like(scene_bg,244)
+  vc[58:111,30:69]=vc[16:62,203:255]=vc[114:117,153:295]=25
+  vc[124:127,9:311]=vc[174:177,9:311]=vc[142:149,25:132]=25
+  for generation in (1,2):
+   detector=ResearchDetector(dict(rule='gb',generation=generation))
+   for im,n,hits in ((scene_bg,3,0),(vc,8,1),(fade,3,0),(vc,10,0),(scene_bg,18,0),(vc,5,1)):
+    sample=cv2.resize(im,(360,324),interpolation=cv2.INTER_NEAREST)
+    assert sum(bool(detector.feed(sample)) for _ in range(n))==hits
   tasks.clear()
   for method_name in expected:
    edit();form=pages[-1].form

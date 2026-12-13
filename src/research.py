@@ -3,9 +3,16 @@ import cv2
 import numpy as np
 
 BW_GRASS='深色草丛（单打 1 只／双打 2 只）'
+VC1='1 · 红／绿／蓝／皮卡丘'
+VC2='2 · 金／银／水晶'
+BDSP='8 · 晶灿钻石／明亮珍珠'
+PLA='8 · 传说 阿尔宙斯'
+VC_CHECK='御三家／定点领取（信息页）'
+VC_WILD='野外／钓鱼／定点（仅计轮）'
+BD_WILD='野外／钓鱼／宝可追踪／地下／定点'
 GAMES={
- '1 · 红／绿／蓝／皮卡丘':{'野外与定点（仅计轮）':'gb'},
- '2 · 金／银／水晶':{'野外／钓鱼／头锤／定点':'gb'},
+ VC1:{VC_WILD:'gb',VC_CHECK:'stats1'},
+ VC2:{'野外／钓鱼／头锤／定点':'gb',VC_CHECK:'stats2'},
  '3 · 宝石／火红叶绿':{},
  '4 · 钻石／珍珠／白金':{'野外／钓鱼／甜甜蜜／定点':'ds','宝可追踪（进战）':'ds','孵蛋（试验）':'egg4'},
  '4 · 心金／魂银':{'野外／钓鱼／头锤／碎岩／定点':'ds','孵蛋':'egg4'},
@@ -15,8 +22,7 @@ GAMES={
  '7 · 太阳／月亮／究极日月':{'野外／钓鱼／定点（进战）':'sm','定点领取':'gift7','仲间召唤（双血条）':'sos'},
  '7 · Let’s Go 皮卡丘／伊布':{'野外捕捉界面':'lg','定点对战':'lgfight'},
  '8 · 剑／盾':{'野外／钓鱼／定点':'sw','极巨大冒险（结算轮数）':'adventure','极巨团体战（进战）':'raid'},
- '8 · 晶灿钻石／明亮珍珠':{'野外／宝可追踪／地下／定点':'bd'},
- '8 · 传说 阿尔宙斯':{'野外／定点（仅进战）':'pla'}
+ BDSP:{BD_WILD:'bd','御三家（首战）':'bd_start','定点领取（信息页）':'statsBD'}
 }
 for title,entries in GAMES.items():
  if title.startswith('2 '):entries['孵蛋（试验）']='egg2'
@@ -28,6 +34,18 @@ for title,entries in GAMES.items():
  if '剑／盾' in title:entries['孵蛋']='egg8'
  if '晶灿' in title:entries['孵蛋']='eggBD'
 CUSTOM='自选特征（孵蛋／领取／重置等）'
+def edit_games(task):
+ # Retired titles are available only when editing that particular saved task.
+ if task and task.get('game')==PLA:
+  return {**GAMES,PLA:{'野外／定点（仅进战）':'pla',CUSTOM:'custom'}}
+ return GAMES
+
+def edit_method(task):
+ # Keep old labels in history and migrate only on explicit save.
+ return {(VC1,'野外与定点（仅计轮）'):VC_WILD,
+         (BDSP,'野外／宝可追踪／地下／定点'):BD_WILD}.get(
+             (task.get('game'),task.get('method')),task.get('method','宝石野外遇敌'))
+
 def upgrade_grass(t):
  # Old totals record rounds only. Never guess the number of past doubles.
  if t.get('rule')=='bw' and t.get('method')=='深色草丛（按轮）':
@@ -116,6 +134,77 @@ def horde_layout(gray):
   else:return True
  return False
 
+def gameboy_signal(im,gray,kind):
+ # Game Boy output is 160x144. Coordinates below refer to the common
+ # 320x180 detector frame. Adapt to greyscale, green and GBC palettes.
+ levels=cv2.resize(gray,(40,24),interpolation=cv2.INTER_AREA).ravel()
+ white=float(np.partition(levels,864)[864])
+ if white<136 or white-float(gray.min())<78:return False
+ def paper(tile):return (tile>white*.76).mean()
+ def line(tile):return (tile<white*.64).mean(axis=1).max()
+ def vertical(tile):return (tile<white*.64).mean(axis=0).max()
+ if kind=='stats1':
+  # Lower-left stats box, upper-right HP gauge and trainer ID column.
+  return (line(gray[29:48,202:289])>.72 and line(gray[77:91,15:132])>.70
+          and vertical(gray[92:171,125:161])>.71 and gray[99:167,173:290].std()>20
+          and gray[4:72,7:109].std()>17 and paper(gray)>.40)
+ if kind=='stats2':
+  # Japanese and international layouts place the pink experience panel
+  # and the three coloured page tabs on different sides.
+  b,g,r=cv2.split(im.astype(np.int16))
+  pink=(r>g+18)&(b>g+15)&(r>115)
+  if pink[89:170,168:308].mean()<.46:return False
+  def tabs(y,x):
+   lime=(g>r+12)&(g>b+30)
+   cyan=(b>r+25)&(g>r+13)
+   return (lime[y-8:y+9,x-11:x+12].sum()>14 and cyan[y-8:y+9,x+20:x+45].sum()>14)
+  jp=(tabs(150,63) and pink[12:70,148:306].mean()>.45 and vertical(gray[15:164,105:121])>.72
+      and line(gray[10:25,176:264])>.70 and gray[18:85,6:98].std()>24)
+  en=(tabs(65,255) and pink[91:170,8:128].mean()>.44 and vertical(gray[84:168,139:153])>.72
+      and line(gray[84:105,27:119])>.70 and gray[5:75,8:108].std()>22)
+  return jp or en
+ if paper(gray[129:171,18:302])<.57 or gray[133:166,16:201].std()<17:return False
+ if line(gray[118:133,22:292])<.35 or line(gray[170:,22:292])<.34:return False
+ if kind=='egg2':
+  return (paper(gray[9:111,5:83])>.93 and paper(gray[9:111,237:315])>.93
+          and gray[27:105,112:208].std()>23 and paper(gray[:115])>.72)
+ # At the opening only, the back of the trainer and the party rack
+ # share the screen. Reject the opposing trainer's second rack.
+ return (paper(gray[:52,:142])>.90 and line(gray[13:45,23:128])<.66 and line(gray[109:121,160:290])>.69
+         and gray[56:115,23:116].std()>27 and gray[7:72,181:287].std()>24
+         and paper(gray[40:89,132:175])>.78)
+
+def sinnoh_signal(im,gray,kind):
+ b,g,r=cv2.split(im.astype(np.int16))
+ if kind=='briefcase':
+  # White disc with green rim over the open briefcase.
+  rim=(g>r+34)&(g>b+13)
+  return (rim[43:92,86:101].mean()>.19 and rim[43:92,219:234].mean()>.19
+          and gray[14:46,77:99].mean()<153 and gray[14:46,222:242].mean()<153
+          and (gray[22:110,114:206]>211).mean()>.44
+          and gray[37:119,136:184].std()>26 and (gray[150:171,72:247]>194).mean()>.58)
+ if kind=='statsBD':
+  # First tab: green trainer data column, striped rows and yellow name strip.
+  green=(g>r+35)&(g>b+10)&(g>107)
+  gold=(r>b+65)&(g>b+38)&(r>151)
+  return (green[24:92,13:60].mean()>.59 and gold[14:29,176:290].mean()>.43
+          and (gray[24:91,73:151]>176).mean()>.62
+          and gray[13:100,60:84].std()>26 and (b[39:115,173:203]>r[39:115,173:203]+30).mean()>.55)
+ if kind=='eggBD':
+  # Golden halo on both sides, with a centred, narrow hatch result box.
+  gold=(r>159)&(g>112)&(g>b+29)&(r>b+52)
+  return (gold[18:127,12:78].mean()>.61 and gold[18:127,242:308].mean()>.61
+          and gold[151:174,10:44].mean()>.55 and gold[151:174,276:310].mean()>.55
+          and (gray[149:171,74:240]>187).mean()>.67 and gray[148:171,69:193].std()>21
+          and gray[45:138,121:199].std()>13)
+ # Four stacked commands. Check the opponent and player panels too;
+ # a plain white text box is shared with the overworld and cannot count.
+ if not ((gray[9:27,238:316]>173).mean()>.43 and (gray[149:171,4:83]>173).mean()>.40):return False
+ for y,mask in ((112,(r>g+40)&(r>b+28)),(131,(g>r+28)&(g>b+35)),
+                (151,(r>b+53)&(g>b+38)),(170,(b>r+36)&(b>g+25))):
+  if mask[y-6:y+7,258:315].mean()<.44:return False
+ return True
+
 def signal(im,kind,ref=None):
  gray=cv2.cvtColor(im,cv2.COLOR_BGR2GRAY)
  def mean(x,y,w,h):return gray[y:y+h,x:x+w].mean()
@@ -131,18 +220,10 @@ def signal(im,kind,ref=None):
   x,y,tpl=ref;h,w=tpl.shape
   roi=gray[max(0,y-3):y+h+3,max(0,x-3):x+w+3]
   return cv2.matchTemplate(roi,tpl,cv2.TM_CCOEFF_NORMED).max()>.84 and roi.std()>6
- if kind=='gb':
-  # Estimate the Game Boy palette from its lightest tone.
-  paper=max(138,float(np.percentile(gray,90))*.76)
-  return ((gray[:56,:135]>paper).mean()>.70 and (gray[128:172,26:284]>paper).mean()>.65 and
-          dark(15,120,288,11)>.042 and dark(18,170,280,10)>.042 and
-          texture(34,60,100,53)>32 and texture(182,4,111,67)>32)
+ if kind in ('gb','stats1','stats2','egg2'):return gameboy_signal(im,gray,kind)
+ if kind in ('bd','bd_start','briefcase','statsBD','eggBD'):return sinnoh_signal(im,gray,kind)
  if kind=='ds':
   return hp(49,32,83,16,39) and texture(6,23,126,18)>22 and texture(38,35,88,14)>31
- if kind=='egg2':
-  return (mean(20,56,75,45)>171 and mean(218,56,78,45)>171 and
-          texture(20,56,75,45)<22 and texture(218,56,78,45)<22 and
-          texture(110,35,106,77)>24 and texture(16,112,280,52)>18)
  if kind=='starter':
   # HGSS: the capture card can render the dome neutral grey.
   # Require the curved rim, a bright plinth and actual detail over its centre.
@@ -159,10 +240,9 @@ def signal(im,kind,ref=None):
           colored(236,36,66,94,0,30)>.81 and mean(12,109,80,21)>150
           and pale(6,140,305,32)>.63 and texture(104,50,114,76)>24)
  if kind=='egg8':return hatch8_phase(im)==2
- if kind in ('egg6','eggBD'):
+ if kind=='egg6':
   gold=((im[23:129,31:283,2].astype(float)-im[23:129,31:283,0]>35).mean()>.59 and mean(36,15,241,109)>125)
   if not gold:return False
-  if kind=='eggBD':return pale(69,149,180,23)>.70 and texture(55,145,210,31)>23
   return mean(40,145,240,25)<184 and texture(21,139,278,36)>15
  if kind=='egg4':
   return (mean(10,4,290,20)<165 and colored(9,41,51,52,1,13)>.72 and colored(260,41,48,52,1,13)>.72
@@ -228,10 +308,6 @@ def signal(im,kind,ref=None):
           and colored(247,5,70,34,0,32)>.65 and pale(250,6,64,30)>.025)
  if kind=='lgfight':
   return hp(253,2,67,22,30) and hp(0,156,72,24,30)
- if kind=='bd':
-  return (pale(20,148,280,26)>.78 and texture(26,148,163,14)>18
-          and texture(12,145,14,31)>30 and texture(296,145,14,31)>28
-          and mean(30,164,254,8)>220)
  if kind=='pla':
   return (dark(107,0,153,21)>.78 and dark(78,161,228,18)>.67 and
           colored(24,160,44,15,0,14)>.32 and texture(24,160,44,18)>22)
@@ -333,6 +409,44 @@ class ResearchDetector:
    if padded and image[:margin//2].mean()<18 and image[-(margin//2):].mean()<18:
     image=image[margin:margin+round(w*.6)]
   frame=screen(image,self.gen)
+  if self.kind=='bd_start':
+   # A cancelled choice or a later wild encounter must not start a hunt.
+   if not self.ready:
+    self.visible=self.visible+1 if signal(frame,'briefcase') else 0
+    if self.visible>=2:self.ready=True;self.visible=0
+    return False
+   self.visible=self.visible+1 if signal(frame,'bd_start') else 0
+   if self.visible<2:return False
+   self.ready=False;self.visible=0
+   return True
+  if self.kind=='bd':
+   # The command menu returns after each move. Re-arm only after a fade
+   # out and a visible non-menu scene, never on elapsed battle time.
+   if signal(frame,'bd'):
+    self.visible+=1;self.clear=self.black=0
+    if self.ready and self.visible==2:
+     self.ready=False;self.counted=True
+     return True
+   else:
+    self.visible=0
+    if frame.mean()<24:
+     self.black+=1;self.clear=0
+    else:
+     self.clear+=1
+     if self.clear>=2 and (not self.counted or self.black>=1):self.ready=True
+   return False
+  if self.kind in ('gb','stats1','stats2','statsBD','eggBD','egg2'):
+   # The intro rack, summary page or hatch result stays up until dismissed.
+   # Wait for a real absence, even when the page flickers during a fade.
+   if signal(frame,self.kind):
+    self.clear=0;self.visible+=1
+    if self.ready and self.visible==2:
+     self.ready=False;self.counted=True
+     return True
+   else:
+    self.visible=0;self.clear+=1
+    if self.clear>=(12 if self.counted else 2):self.ready=True
+   return False
   if self.kind=='raid':
    # A fresh lobby is the only event that re-arms a counted raid.
    # Box selection, loading, battle camera cuts and results never count.
