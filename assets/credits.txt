@@ -1,0 +1,6 @@
+Static shiny sprites 001-905 from https://github.com/PokeAPI/sprites/tree/master/sprites/pokemon/shiny
+Simplified Chinese names from https://github.com/PokeAPI/pokeapi/blob/master/data/v2/csv/pokemon_species_names.csv
+Pokémon artwork and names belong to their respective owners.
+Poke Ball from https://github.com/PokeAPI/sprites/tree/master/sprites/items
+Egg from https://github.com/pret/pokeemerald/tree/master/graphics/pokemon/egg
+Day and night forest panorama generated for ShinyCounter.
