@@ -2,13 +2,14 @@
 import cv2
 import numpy as np
 
+BW_GRASS='深色草丛（单打 1 只／双打 2 只）'
 GAMES={
  '1 · 红／绿／蓝／皮卡丘':{'野外与定点（仅计轮）':'gb'},
  '2 · 金／银／水晶':{'野外／钓鱼／头锤／定点':'gb'},
  '3 · 宝石／火红叶绿':{},
  '4 · 钻石／珍珠／白金':{'野外／钓鱼／甜甜蜜／定点':'ds','宝可追踪（进战）':'ds','孵蛋（试验）':'egg4'},
  '4 · 心金／魂银':{'野外／钓鱼／头锤／碎岩／定点':'ds','孵蛋':'egg4'},
- '5 · 黑／白／黑２／白２':{'野外／现象／钓鱼／定点':'bw','深色草丛（按轮）':'bw'},
+ '5 · 黑／白／黑２／白２':{'野外／现象／钓鱼／定点':'bw',BW_GRASS:'bw_grass'},
  '6 · X／Y':{'野外／连锁钓鱼／定点':'xy','群战（每轮 5 只）':'horde'},
  '6 · 欧米伽红宝石／阿尔法蓝宝石':{'野外／图鉴导航／钓鱼／定点':'oras','群战（每轮 5 只）':'horde'},
  '7 · 太阳／月亮／究极日月':{'野外／钓鱼／定点（进战）':'sm','定点领取':'gift7','仲间召唤（双血条）':'sos'},
@@ -27,7 +28,19 @@ for title,entries in GAMES.items():
  if '剑／盾' in title:entries['孵蛋']='egg8'
  if '晶灿' in title:entries['孵蛋']='eggBD'
 CUSTOM='自选特征（孵蛋／领取／重置等）'
+def upgrade_grass(t):
+ # Old totals record rounds only. Never guess the number of past doubles.
+ if t.get('rule')=='bw' and t.get('method')=='深色草丛（按轮）':
+  t.update(rule='bw_grass',method=BW_GRASS)
+ if t.get('rule')=='bw_grass':
+  t.setdefault('doubles',[0]*len(t['counts']))
+
+def grass_summary(t):
+ return f"深色草丛  ·  {sum(t['counts'])} 轮  ·  其中双打 {sum(t['doubles'])} 轮"
+
 def total_count(t):
+ if t.get('rule')=='bw_grass':
+  return sum(t['counts'])+sum(t.get('doubles',[]))
  return sum(t['counts'])*(5 if t.get('rule')=='horde' else 1)
 
 def screen(im,gen):
@@ -247,8 +260,28 @@ def hatch7_phase(frame):
  if g>208 and r-g<28:return 2
  return 0
 
+def grass_size(frame):
+ # On the 320x180 normalized upper screen, a single panel occupies the
+ # midpoint between the pair. Check the green meter, silver base and trim.
+ roi=frame[20:66,:132].astype(np.int16)
+ b,g,r=cv2.split(roi[:,64:108])
+ green=((g>95)&(g>r+47)&(g>b+35)).sum(axis=1)
+ def panel(y):
+  for row in range(y-20-4,y-20+5):
+   if green[row]<36:continue
+   base=roi[row+3:row+6,24:114]
+   silver=(base.min(axis=2)>112)&(base.max(axis=2)-base.min(axis=2)<42)
+   if silver.sum(axis=1).max()<70:continue
+   if roi[row+5:row+9,24:114].mean(axis=(1,2)).min()<93:return row
+  return None
+ top=panel(29);bottom=panel(51)
+ if top is not None or bottom is not None:
+  return 2 if top is not None and bottom is not None and 20<=bottom-top<=25 else 0
+ return int(panel(40) is not None)
+
 class ResearchDetector:
  def __init__(self,t):
+  self.group_size=1;self.candidate=0
   self.kind=t['rule'];self.gen=t['generation'];self.ref=None
   if self.gen==7 and self.kind=='egg6':self.kind='egg7'  # saved tasks
   if self.kind=='xy' and '欧米伽' in t.get('game',''):self.kind='oras'
@@ -266,6 +299,19 @@ class ResearchDetector:
    if padded and image[:margin//2].mean()<18 and image[-(margin//2):].mean()<18:
     image=image[margin:margin+round(w*.6)]
   frame=screen(image,self.gen)
+  if self.kind=='bw_grass':
+   size=grass_size(frame)
+   if not size:
+    self.visible=0;self.clear+=1
+    # Require time away from the battle HUD before counting again.
+    if self.clear>=(8 if self.counted else 3):self.ready=True
+    return False
+   self.clear=0
+   self.visible=self.visible+1 if size==self.candidate else 1
+   self.candidate=size
+   if self.visible<2 or not self.ready:return False
+   self.group_size=size;self.ready=False;self.counted=True
+   return True
   if self.kind=='gift7':
    # Registration and the destination prompt can bring the same model back.
    # Keep the latch through the green registration animation and short fades.

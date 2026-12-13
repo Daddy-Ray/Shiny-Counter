@@ -189,6 +189,7 @@ db=rootdir/'data.json'
 
 tasks=json.loads(db.read_text('utf8')) if db.exists() else []
 for t in tasks:
+ upgrade_grass(t)
  if t.get('method')=='绿宝石孵蛋':t['method']=HATCH
  if t.get('method')=='绿宝石定点领取':t['method']=GIFT
  if t.get('method') in ('绿宝石野外遇敌','绿宝石野外遇敌（实验）'):t['method']='宝石野外遇敌'
@@ -272,7 +273,7 @@ def worker():
      raw=e.obs.call('GetSourceScreenshot',sourceName=s,imageFormat='png',imageWidth=360)['imageData']
      im=e.cv2.imdecode(e.np.frombuffer(base64.b64decode(raw.split(',',1)[1]),e.np.uint8),1)
      hit=ds[i].feed(calibrated(im,s,t.get('generation',3),gameof(t),bounds[i]))
-     if hit:events.put(('hit',(t,i)))
+     if hit:events.put(('hit',(t,i,getattr(ds[i],'group_size',1))))
      if isinstance(ds[i],FRGift):
       d=ds[i];d.misses+=1
       if d.stage!=getattr(d,'logged',None) or d.misses>=60:
@@ -285,7 +286,7 @@ def worker():
   except Exception as ex:
    active.clear();events.put(('offline' if isinstance(ex,OSError) else 'error',str(ex)))
 
-app=Tk();app.title('Shiny Counter   ·   0.10.0-beta.1');app.geometry('880x670');app.minsize(760,510)
+app=Tk();app.title('Shiny Counter   ·   0.10.0-beta.2');app.geometry('880x670');app.minsize(760,510)
 
 pref=rootdir/'theme.txt'
 light=True
@@ -561,13 +562,17 @@ def menu(t,b):
  btn(row(form),'结束统计',lambda:(back(),end()))
 def label(p,text,size=10,color=fg,bold=False):
  return Label(p,text=text,font=('Microsoft YaHei UI',size,'bold' if bold else 'normal'),fg=color,bg=card)
+def lane_text(t,i):
+ if t.get('rule')=='bw_grass':return f"{t['counts'][i]} 轮 · 双打 {t['doubles'][i]} 轮"
+ return t['counts'][i]
+
 def lane(p,t,i):
  Frame(p,height=1,bg=line).pack(fill=X,padx=15)
  f=Frame(p,bg=card);f.pack(fill=X,padx=14,pady=6)
  def modify(n):
   choose(t,i);change(t,i,n)
  btn(f,'＋',lambda:modify(1),side=RIGHT);btn(f,'−',lambda:modify(-1),side=RIGHT)
- num=label(f,t['counts'][i],14,fg,True);num.pack(side=RIGHT,padx=15)
+ num=label(f,lane_text(t,i),11 if t.get('rule')=='bw_grass' else 14,fg,True);num.pack(side=RIGHT,padx=15)
  num.configure(cursor='hand2');num.bind('<Button-1>',lambda a:modify(None))
  src=label(f,'▣   '+t['sources'][i],11,highlight if selected==(t,i) else fg,True)
  src.pack(side=LEFT);src.bind('<Button-1>',lambda a:(choose(t,i),refresh()))
@@ -597,6 +602,7 @@ def draw(t):
  method=label(info,t.get('game',legacy)+'  ·  '+str(len(t['sources']))+' 路',9,dim);method.pack(anchor=W)
  desc=label(info,t.get('method','宝石野外遇敌'),9,dim);desc.pack(anchor=W)
  frame.rounds=desc
+ if t.get('rule')=='bw_grass':desc.configure(text=grass_summary(t))
  if t.get('rule')=='horde':desc.configure(text=f"群战  ·  {sum(t['counts'])} 轮 × 5")
  for w in (pic,info,title,method):
   w.configure(cursor='hand2');w.bind('<Button-1>',lambda a:fold(t))
@@ -627,7 +633,7 @@ def toggle(t):
    if shared:return notice('来源正在使用',f"请先暂停「{other['name']}」，再启动「{t['name']}」。\n共用来源：{'、'.join(sorted(shared))}")
   if missing(gameof(t),t['sources'],lambda:toggle(t)):return
  pending.add(t['id']);jobs.put(('pause' if t['running'] else 'start',t));refresh()
-def change(t,i,n):
+def change(t,i,n,double_delta=0):
  if not t or t['ended']:return
  if n is None:
   form=page('设置轮数')
@@ -635,20 +641,36 @@ def change(t,i,n):
   value=StringVar(value=str(t['counts'][i]))
   entry=ttk.Entry(row(form),textvariable=value);entry.pack(anchor=W);entry.focus_set();entry.selection_range(0,END)
   initial=t['counts'][i]
+  grass=t.get('rule')=='bw_grass'
+  if grass:
+   initial_double=t['doubles'][i]
+   extra=StringVar(value=str(initial_double))
+   f=row(form);ttk.Label(f,text='其中双打轮数  ').pack(side=LEFT)
+   second=ttk.Entry(f,textvariable=extra,width=12);second.pack(side=LEFT)
   def apply_count(*args):
    raw=value.get().strip()
    if not raw.isdecimal() or len(raw)>15:return notice('轮数有误','请输入非负整数。')
-   back();change(t,i,int(raw)-initial)
+   delta=0
+   if grass:
+    val=extra.get().strip()
+    if not val.isdecimal() or len(val)>15 or int(val)>int(raw):
+     return notice('双打轮数有误','双打轮数必须在 0 和总轮数之间。')
+    delta=int(val)-initial_double
+   back();change(t,i,int(raw)-initial,delta)
+  if grass:second.bind('<Return>',apply_count)
   entry.bind('<Return>',apply_count)
   btn(form.footer,'保存轮数',apply_count,True)
   return
  else:n=max(0,t['counts'][i]+n)
+ if t.get('rule')=='bw_grass':
+  t['doubles'][i]=min(n,max(0,t['doubles'][i]+double_delta))
  t['counts'][i]=n;save()
  if t['id'] in widgets:
   _,_,total,nums=widgets[t['id']]
   total.configure(text=total_count(t))
   if t.get('rule')=='horde':widgets[t['id']][0].rounds.configure(text=f"群战  ·  {sum(t['counts'])} 轮 × 5")
-  if nums:nums[i].configure(text=n)
+  if t.get('rule')=='bw_grass':widgets[t['id']][0].rounds.configure(text=grass_summary(t))
+  if nums:nums[i].configure(text=lane_text(t,i))
  if connected:jobs.put(('publish',t))
 calfile=rootdir/'calibration-v2.json'
 def calkey(game,source):
@@ -855,6 +877,10 @@ def edit(t=None):
  def describe(*args):
   key=GAMES[game.get()][method.get()]
   info={'starter':'御三家选择界面按轮计数，切换三只不应加三次','gb':'开场训练家背影与消息框，仅计轮。第一世代不显示闪光。','sw':'等待对战操作菜单与敌方血条。训练家战也可能计入。','legacy':'第三世代 · 红宝石、蓝宝石、绿宝石、火红、叶绿','custom':'已保存区域' if reference[0] else '选好来源后，点击下方「采集特征」','horde':'五个敌方血条出现后计 1 轮，总数加 5','sos':'检测双血条重新出现。使用招式后界面恢复可能误计。','pla':'仅统计战斗，不统计地图刷新、群体数量或直接投球','adventure':'粉色选择带走宝可梦页面出现时计 1 轮','egg4':'检测孵化背景和底部消息框','sm':'根据对话框推测进战，战斗内消息可能重复','lg':'根据捕捉菜单判断，不统计连锁成功次数'}
+  info['bw_grass']='每场计 1 轮，双打额外加 1 只。总轮数包含双打轮数。'
+  for box in double_boxes:
+   if key=='bw_grass':box.pack(side=LEFT)
+   else:box.pack_forget()
   feedback.configure(text=info.get(key,'实验规则，仅计进入战斗的轮数。请从战斗外开始。'))
   if key=='custom':sample.pack(side=LEFT,padx=4)
   else:sample.pack_forget()
@@ -908,10 +934,13 @@ def edit(t=None):
 
  f=row(w);ttk.Label(f,text='屏幕数量  ').pack(side=LEFT);box=ttk.Combobox(f,textvariable=num,values=list(range(1,7)),state='disabled' if t else 'readonly',width=4);box.pack(side=LEFT)
  ttk.Label(row(w),text='自动校准可能有误差，请检查预览框。若未框准游戏画面，请点击「校准」手动调整。',foreground=dim,wraplength=540,justify=LEFT).pack(anchor=W)
- lines=[]
+ lines=[];double_boxes=[];double_values=[]
  for i in range(6):
   f=ttk.Frame(w);s=StringVar(value=t['sources'][i] if t and i<num.get() else '');n=StringVar(value=str(t['counts'][i]) if t and i<num.get() else '0')
   ttk.Label(f,text=f'第 {i+1} 路  ').pack(side=LEFT);source_box=ttk.Combobox(f,textvariable=s,values=sources,state='readonly',width=17);source_box.pack(side=LEFT);ttk.Label(f,text='  轮数 ').pack(side=LEFT);ttk.Entry(f,textvariable=n,width=8).pack(side=LEFT);lines.append((f,s,n))
+  extra=StringVar(value=str(t['doubles'][i]) if t and t.get('rule')=='bw_grass' and i<num.get() else '0')
+  df=ttk.Frame(f);double_boxes.append(df);double_values.append(extra)
+  ttk.Label(df,text='  其中双打 ').pack(side=LEFT);ttk.Entry(df,textvariable=extra,width=6).pack(side=LEFT)
   source_box.bind('<<ComboboxSelected>>',source_button(f,s,game))
  footer=w.footer
  def remember(region):reference[0]=region;describe()
@@ -931,8 +960,14 @@ def edit(t=None):
   if missing(game.get(),ss,lambda:submit()):return
   rule=GAMES[game.get()][method.get()]
   if rule=='custom' and not reference[0]:return notice('缺少特征','请先采集特征。')
+  if rule=='bw_grass':
+   ds=[v.get().strip() for v in double_values[:num.get()]]
+   if any(not v.isdecimal() or len(v)>15 or int(v)>int(n) for n,v in zip(ns,ds)):
+    return notice('双打轮数有误','每一路的双打轮数必须在 0 和总轮数之间。')
   u=t if t else dict(id=uuid.uuid4().hex,generation=3,method='宝石野外遇敌',running=False,ended=False)
   u['sprite']='egg' if avatar.get()=='蛋' else str(int(avatar.get()[:3]))
+  if rule=='bw_grass':u['doubles']=list(map(int,ds))
+  else:u.pop('doubles',None)
   u.update(game=game.get(),generation=int(game.get()[0]),rule=rule,reference=reference[0] if rule=='custom' else None)
   u.update(name=name.get().strip(),sources=ss,counts=list(map(int,ns)),method=method.get())
   if not t:tasks.append(u)
@@ -1008,8 +1043,8 @@ def pump():
   elif op=='sample':v[0](v[1]);continue
   elif op=='mapped':save();continue
   elif op=='hit':
-   task,lane_index=v
-   change(task,lane_index,1)
+   task,lane_index,size=v
+   change(task,lane_index,1,size-1)
    if not test:
     try:
      with (rootdir/'自动计数.tsv').open('a',encoding='utf-8-sig') as log:
@@ -1039,6 +1074,9 @@ if test:
   def call(self,kind,**kw):
    if kind=='GetInputList':return {'inputs':[dict(inputName='测试',inputKind='window_capture'),dict(inputName='Switch',inputKind='dshow_input'),dict(inputName='麦克风',inputKind='wasapi_input_capture'),dict(inputName='ShinyCounter test1234',inputKind='text_gdiplus_v2')]}
    if kind=='GetCurrentProgramScene':return {'currentProgramSceneName':'mock'}
+   if kind=='CreateInput' and kw['inputName']=='草丛测试':
+    self.grass_text=kw['inputSettings']['text']
+    return {}
    if kind=='CreateInput':assert kw['inputSettings']=={'text':'23'}
    if kind=='GetSceneList':return {'scenes':[]}
    if kind=='SetInputName':assert kw['newInputName']=='测试 (2)'
@@ -1146,6 +1184,45 @@ if test:
    assert restored['method']==method_name and restored['generation']==3 and restored['game']==legacy
    assert restored['rule']=='legacy' and not restored['running']
   tasks.clear()
+  legacy_grass=dict(rule='bw',method='深色草丛（按轮）',counts=[28,0])
+  upgrade_grass(legacy_grass)
+  assert total_count(legacy_grass)==28 and legacy_grass['doubles']==[0,0]
+  edit();form=pages[-1].form
+  games_box,methods_box,num_box,first_source,*_=[c for c in descendants(form) if isinstance(c,ttk.Combobox)]
+  bw_game=next(game for game in GAMES if game.startswith('5 '))
+  games_box.set(bw_game);games_box.event_generate('<<ComboboxSelected>>')
+  methods_box.set(BW_GRASS);methods_box.event_generate('<<ComboboxSelected>>')
+  num_box.set('2');num_box.event_generate('<<ComboboxSelected>>')
+  app.update_idletasks()
+  fields=[c for c in descendants(form) if type(c)==ttk.Entry and c.winfo_ismapped()]
+  assert len(fields)==5
+  fields[0].insert(0,'草丛测试');fields[1].delete(0,END);fields[1].insert(0,'28')
+  for j,box in enumerate([c for c in descendants(form) if isinstance(c,ttk.Combobox)][3:5]):
+   box.set(sources[j]);calibrations[calkey(bw_game,sources[j])]=[0,0,1,1]
+  click('保存任务');g=tasks[-1]
+  assert g['rule']=='bw_grass' and total_count(g)==28
+  for lane_no,size in [(0,1),(1,1),(0,2)]:events.put(('hit',(g,lane_no,size)))
+  pump();publish(g)
+  assert e.obs.grass_text=='32'
+  assert g['counts']==[30,1] and g['doubles']==[1,0] and total_count(g)==32
+  assert str(widgets[g['id']][2].cget('text'))=='32'
+  change(g,0,None)
+  second=[c for c in descendants(pages[-1]) if type(c)==ttk.Entry][1]
+  second.delete(0,END);second.insert(0,'2');click('保存轮数')
+  assert total_count(json.loads(db.read_text('utf8'))[-1])==33
+  edit(g);click('保存任务');assert total_count(g)==33
+  d=ResearchDetector(g)
+  blank=np.zeros((180,320,3),np.uint8)
+  def meters(*rows):
+   sample=blank.copy()
+   for y in rows:
+    sample[y-1:y+2,60:118]=(54,192,17)
+    sample[y+3:y+5,20:124]=180
+   return sample
+  single=meters(40);pair=meters(29,51)
+  sequence=[pair]*4+[blank]*10+[single]*20+[blank]*10+[meters(29)]*3+[pair]*8+[blank]*2+[pair]*30
+  assert [d.group_size for sample in sequence if d.feed(sample)]==[1,2]
+  tasks.clear();refresh()
   calibrations.pop(calkey('6 · X／Y','test-source'),None)
   probe=np.pad(np.full((216,360,3),120,np.uint8),((11,19),(23,7),(0,0)))
   calibrate('test-source',lambda:None,probe)
