@@ -158,11 +158,11 @@ def signal(im,kind,ref=None):
   return (mean(5,0,310,19)<28 and colored(12,36,66,94,0,30)>.81 and
           colored(236,36,66,94,0,30)>.81 and mean(12,109,80,21)>150
           and pale(6,140,305,32)>.63 and texture(104,50,114,76)>24)
- if kind in ('egg6','egg8','eggBD'):
+ if kind=='egg8':return hatch8_phase(im)==2
+ if kind in ('egg6','eggBD'):
   gold=((im[23:129,31:283,2].astype(float)-im[23:129,31:283,0]>35).mean()>.59 and mean(36,15,241,109)>125)
   if not gold:return False
   if kind=='eggBD':return pale(69,149,180,23)>.70 and texture(55,145,210,31)>23
-  if kind=='egg8':return mean(25,154,269,23)<173 and pale(65,151,175,20)>.008 and texture(96,34,125,103)>13
   return mean(40,145,240,25)<184 and texture(21,139,278,36)>15
  if kind=='egg4':
   return (mean(10,4,290,20)<165 and colored(9,41,51,52,1,13)>.72 and colored(260,41,48,52,1,13)>.72
@@ -260,6 +260,21 @@ def hatch7_phase(frame):
  if g>208 and r-g<28:return 2
  return 0
 
+def hatch8_phase(frame):
+ # Sword/Shield: pale egg on coral, then the golden reveal. The result
+ # dialogue at the bottom can be dismissed between two OBS samples.
+ sides=np.stack((frame[20:138:3,12:86:3],frame[20:138:3,234:308:3])).astype(np.int16)
+ b,g,r=sides.transpose(3,0,1,2)
+ coral=(r>135)&(r-g>32)&(r-b>32)&(np.abs(g-b)<50)
+ if coral.mean(axis=(1,2)).min()>.58:
+  # Require a pale centre distinct from both sides, not a flat red screen.
+  centre=frame[42:122:2,122:198:2].min(axis=2)
+  threshold=max(125,sides.min(axis=3).mean()+26)
+  if (centre>threshold).mean()>.22:return 1
+ gold=(r>150)&(g>120)&(g-b>33)&(r-b>43)&(np.abs(r-g)<64)
+ if gold.mean(axis=(1,2)).min()>.58:return 2
+ return 0
+
 def grass_size(frame):
  # On the 320x180 normalized upper screen, a single panel occupies the
  # midpoint between the pair. Check the green meter, silver base and trim.
@@ -339,6 +354,24 @@ class ResearchDetector:
     self.visible=0;self.clear+=1
     self.black=self.black+1 if frame.mean()<32 else 0
     if self.black>=2 or (not self.counted and self.clear>=3):self.ready=True
+   return False
+  if self.kind=='egg8':
+   phase=hatch8_phase(frame)
+   if phase==1:
+    self.clear=0
+    self.visible=self.visible+1 if self.candidate==1 else 1
+    if self.visible>=2:self.ready=True
+   elif phase==2 and self.ready:
+    self.clear=0
+    self.visible=self.visible+1 if self.candidate==2 else 1
+    if self.visible>=2:
+     self.ready=False;self.visible=self.candidate=0
+     return True
+   else:
+    self.visible=0;self.clear+=1
+    # Keep the egg through the white flash but expire interrupted hatches.
+    if self.clear>=12:self.ready=False
+   self.candidate=phase
    return False
   if self.kind=='egg7':
    phase=hatch7_phase(frame)
