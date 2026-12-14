@@ -70,6 +70,31 @@ class OBS:
                 if not d['requestStatus']['result']: raise RuntimeError(d['requestStatus'].get('comment','OBS 请求失败'))
                 return d.get('responseData',{})
 
+class TextSourceUnavailable(RuntimeError):
+    pass
+
+
+def text_kind_key(kind):
+    # obs-websocket expects the exact versioned ID, not a display name.
+    if not isinstance(kind, str):
+        return (0, 0)
+    for priority, base in ((2, 'text_gdiplus'), (1, 'text_ft2_source')):
+        if kind == base:
+            return (priority, 0)
+        suffix = kind.removeprefix(base + '_v')
+        if suffix != kind and suffix.isascii() and suffix.isdecimal():
+            return (priority, int(suffix))
+    return (0, 0)
+
+
+def text_input_kind(client):
+    kinds = client.call('GetInputKindList', unversioned=False)['inputKinds']
+    chosen = max(kinds, key=text_kind_key, default=None)
+    if not text_kind_key(chosen)[0]:
+        raise TextSourceUnavailable('OBS 没有提供可用的文字来源。请在 OBS 的「来源」中点「＋」，检查是否有「文本 (GDI+)」或「文本 (FreeType 2)」。若都没有，请检查 OBS 安装是否完整。')
+    return chosen
+
+
 class Detector:
     panel=cv2.imdecode(np.fromfile(ROOT/'enemy_panel.png', dtype=np.uint8), cv2.IMREAD_COLOR)
     panel_mask=cv2.imdecode(np.fromfile(ROOT/'enemy_panel_mask.png', dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
@@ -119,6 +144,6 @@ def publish(task):
     try: obs.call('SetInputSettings',inputName=name,inputSettings={'text':text},overlay=True)
     except RuntimeError:
         scene=obs.call('GetCurrentProgramScene')['currentProgramSceneName']
-        obs.call('CreateInput',sceneName=scene,inputName=name,inputKind='text_gdiplus_v2',inputSettings={'text':text},sceneItemEnabled=True)
+        obs.call('CreateInput',sceneName=scene,inputName=name,inputKind=text_input_kind(obs),inputSettings={'text':text},sceneItemEnabled=True)
 
 
