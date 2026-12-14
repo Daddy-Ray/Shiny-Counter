@@ -61,14 +61,22 @@ class OBS:
             chunks+=p
             if a&128: return json.loads(chunks)
     def call(self,kind,**data):
+        # The socket can accept clients before OBS finishes loading a scene.
+        # Only retry an explicit NotReady response, never a lost reply.
+        for attempt in range(13):
+            d=self._request(kind,data)
+            status=d['requestStatus']
+            if status['result']: return d.get('responseData') or {}
+            if status.get('code')!=207 or attempt==12:
+                raise RuntimeError(status.get('comment','OBS 请求失败'))
+            time.sleep(.25)
+    def _request(self,kind,data):
         rid=uuid.uuid4().hex
         self.send({'op':6,'d':{'requestType':kind,'requestId':rid,'requestData':data}})
         while True:
             r=self.recv()
             if r['op']==7 and r['d']['requestId']==rid:
-                d=r['d']
-                if not d['requestStatus']['result']: raise RuntimeError(d['requestStatus'].get('comment','OBS 请求失败'))
-                return d.get('responseData',{})
+                return r['d']
 
 class TextSourceUnavailable(RuntimeError):
     pass
