@@ -215,7 +215,7 @@ def publish(t):
  inputs={x['inputName']:x for x in e.obs.call('GetInputList')['inputs']}
  previous=t.get('obsName','ShinyCounter '+t['id'][:8])
  item=inputs.get(previous,{})
- owned=item.get('inputKind','').startswith('text_gdiplus') and (not t.get('obsUuid') or item.get('inputUuid')==t['obsUuid'])
+ owned=e.text_kind_key(item.get('inputKind'))[0] and (not t.get('obsUuid') or item.get('inputUuid')==t['obsUuid'])
  base=t['name'];name=base;i=1
  if owned and t.get('obsTaskName')==base:
   e.obs.call('SetInputSettings',inputName=previous,inputSettings={'text':str(total_count(t))},overlay=True)
@@ -231,7 +231,7 @@ def publish(t):
   e.obs.call('SetInputSettings',inputName=name,inputSettings=text,overlay=True)
  else:
   scene=e.obs.call('GetCurrentProgramScene')['currentProgramSceneName']
-  item=e.obs.call('CreateInput',sceneName=scene,inputName=name,inputKind='text_gdiplus_v2',inputSettings=text,sceneItemEnabled=True)
+  item=e.obs.call('CreateInput',sceneName=scene,inputName=name,inputKind=e.text_input_kind(e.obs),inputSettings=text,sceneItemEnabled=True)
   t['obsName']=name
  t['obsTaskName']=base; t['obsUuid']=item.get('inputUuid')
  events.put(('mapped',None))
@@ -283,6 +283,9 @@ def worker():
         with log.open('a',encoding='utf8') as out:print(time.strftime('%Y-%m-%d %H:%M:%S'),t['id'][:8],i+1,im.shape[:2],d.stage,file=out)
        except OSError:pass
        d.logged=d.stage;d.misses=0
+  except e.TextSourceUnavailable as ex:
+   active.pop(t['id'],None)
+   events.put(('text_unavailable',(t,str(ex))))
   except Exception as ex:
    active.clear();events.put(('offline' if isinstance(ex,OSError) else 'error',str(ex)))
 
@@ -1046,6 +1049,10 @@ def pump():
    if was_active:save()
    state.set('等待 OBS · 自动重连')
    if credentials and retry_id is None:retry_id=app.after(4000,retry_obs)
+  elif op=='text_unavailable':
+   task,reason=v
+   pending.discard(task['id']);task['running']=False
+   save();refresh();notice('无法显示计数',f"「{task['name']}」已暂停。{reason}")
   elif op=='error':
    connected=False;pending.clear();state.set('已断开 · 请重新连接')
    for t in tasks:t['running']=False
@@ -1081,7 +1088,12 @@ if test:
  msg.showerror=lambda *a:failure(None,a,None)
  (rootdir/'failure').write_text('','utf8')
  class Mock:
+  text_kinds=['window_capture','text_gdiplus_v3','text_ft2_source_v2']
   def call(self,kind,**kw):
+   if kind=='GetInputKindList':
+    assert kw=={'unversioned':False}
+    return {'inputKinds':self.text_kinds}
+   if kind=='CreateInput':assert kw['inputKind']=='text_gdiplus_v3'
    if kind=='GetInputList':return {'inputs':[dict(inputName='测试',inputKind='window_capture'),dict(inputName='Switch',inputKind='dshow_input'),dict(inputName='麦克风',inputKind='wasapi_input_capture'),dict(inputName='ShinyCounter test1234',inputKind='text_gdiplus_v2')]}
    if kind=='GetCurrentProgramScene':return {'currentProgramSceneName':'mock'}
    if kind=='CreateInput' and kw['inputName']=='草丛测试':
@@ -1094,6 +1106,19 @@ if test:
    if kind=='SetInputSettings':assert kw['inputSettings']=={'text':'22'}
    if kind=='GetSourceScreenshot':return {'imageData':'data:,'+base64.b64encode(e.cv2.imencode('.png',e.np.zeros((160,240,3),e.np.uint8))[1]).decode()}
    return {}
+ probe=Mock()
+ for kinds,expected_kind in [
+  (['text_gdiplus_v2','text_ft2_source_v2'],'text_gdiplus_v2'),
+  (['text_gdiplus_v10','text_gdiplus_v3','text_gdiplus'],'text_gdiplus_v10'),
+  (['text_ft2_source_v2','text_gdiplus_extra'],'text_ft2_source_v2'),
+  (['text_ft2_source'],'text_ft2_source'),
+  (['text_gdiplus'],'text_gdiplus')]:
+  probe.text_kinds=kinds
+  assert e.text_input_kind(probe)==expected_kind
+ probe.text_kinds=['window_capture','text_gdiplus_v2_filter']
+ try:e.text_input_kind(probe)
+ except e.TextSourceUnavailable:pass
+ else:raise AssertionError('unavailable text source')
  e.obs=Mock();connected=True;tasks[:]=[dict(id='test1234',name='测试',sources=['gba1'],counts=[22],running=False,ended=False)]
  assert capture_sources(e.obs)==["测试","Switch"]
  for i in names:PhotoImage(file=str(assets/(i+'.png')))
