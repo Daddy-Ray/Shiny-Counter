@@ -37,6 +37,16 @@ class WildDetector(e.Detector):
         if not frame and panel_score>.12 and .25<coverage<=.9 and texture>.03:
             centre=gray[61:97,104:136]
             is_field=centre.std()>18 and (cv2.Canny(centre,40,90)>0).mean()>.075
+        if is_field:
+            # The bag's item list has two nearly full-height borders and
+            # a horizontal rim. Require aligned edges of consistent polarity
+            # so that textured terrain can still rearm an encounter.
+            def has_border(strip):
+                delta=strip[:,3:].astype(np.int16)-strip[:,:-3]
+                return (delta>18).mean(0).max()>.78 or (delta<-18).mean(0).max()>.78
+            if (has_border(gray[12:148,101:117]) and has_border(gray[12:148,227:])
+                    and (has_border(gray[:12,12:228].T) or has_border(gray[149:,12:228].T))):
+                is_field=False
         self.last_features=dict(frame=bool(frame),panel_score=panel_score,field=bool(is_field),battle=bool(is_battle))
         self.field=self.field+1 if is_field else 0
         self.battle=self.battle+1 if is_battle else 0
