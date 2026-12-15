@@ -249,9 +249,9 @@ def signal(im,kind,ref=None):
           and mean(20,108,43,22)>187 and mean(256,106,39,24)>187
           and pale(27,143,249,29)>.55 and texture(118,67,86,68)>18)
  if kind=='bw':
-  return ((hp(30,30,102,20,38) and texture(12,29,129,19)>34) or
-          ((dark(10,144,270,30)>.68 and colored(0,169,308,10,1,14)>.44 or (mean(10,145,240,27)<115 and mean(20,105,240,19)>148 and texture(1,145,185,26)>37))
-           and pale(6,141,175,30)>.025 and dark(0,120,320,10)<.68))
+  # Doorways and map banners can resemble the entry text or a green
+  # stripe. Require the meter with its silver base and dark trim.
+  return grass_size(im)>0
  if kind=='horde':return horde_layout(gray)
  if kind=='xy_start':
   # Chespin, Fennekin and Froakie, in order, on the pale platform.

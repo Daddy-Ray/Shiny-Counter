@@ -194,6 +194,15 @@ class FRWild:
   # The dark Rock Tunnel still shows the player in the centre.
   centre=gray[63:94,104:136]
   field=not box and not panel and centre.std()>14 and (cv.Canny(centre,35,75)>0).mean()>.09
+  if field:
+   # Both menus frame the full screen. The bag has a double separator
+   # above its description; the party has stacked rows and a footer.
+   strip=gray[:,8:232].astype(e.np.int16)
+   lines=(e.np.abs(strip[2:]-strip[:-2])>13).mean(1)>.72
+   bag=lines[107:118].sum()>=3
+   party=lines[126:136].sum()>=2 and lines[49:76].sum()>=2
+   if lines[:8].any() and lines[151:].any() and (bag or party):
+    field=False
   self.field=((self.field<<1)|int(field))&7
   self.battle=self.battle+1 if box and panel else 0
   if self.field.bit_count()>=2:self.armed=True
@@ -377,7 +386,7 @@ class EncounterTargetDetector:
         self.name=e.np.frombuffer(bytes.fromhex(data),e.np.uint8).reshape(h,w)
         self.pending=self.streak=self.recent=0
         self.rule=GAMES[game][method]
-        self.window=28 if self.rule in ('gb','sm') else 12
+        self.window={'gb':28,'sm':28,'bw':48}.get(self.rule,12)
 
     def feed(self,image):
         event=self.base.feed(image)
@@ -388,6 +397,12 @@ class EncounterTargetDetector:
         ready=getattr(self.base,'armed',False) or getattr(self.base,'ready',False)
         if event:
             self.pending=self.window
+        elif self.rule=='bw' and self.base.clear:
+            # Allow the animated name to settle only while the same HP
+            # panel persists. Never carry a match across a missing panel.
+            self.streak=self.recent=0
+            self.pending=0 if self.base.clear>=2 else max(0,self.pending-1)
+            return False
         elif ready and (self.rule!='gb' or self.base.visible):
             # VC intro disappears before the name is shown. Its absence
             # alone can rearm the base; a new intro closes the old window.
@@ -400,8 +415,22 @@ class EncounterTargetDetector:
         cv=e.cv2
         roi=frame[max(0,y-2):y+h+2,max(0,x-2):x+w+2]
         gray=cv.cvtColor(roi,cv.COLOR_BGR2GRAY)
-        score=cv.matchTemplate(gray,self.name,cv.TM_CCOEFF_NORMED).max()
-        self.streak=self.streak+1 if score>=.9 else 0
+        scores=cv.matchTemplate(gray,self.name,cv.TM_CCOEFF_NORMED)
+        score=scores.max()
+        matched=score>=.9
+        if (self.rule=='bw' and self.base.visible and .82<=score<.9
+                and h>=10 and w>=20):
+            # The sliding HP panel changes the margins of a name selection.
+            # Confirm the strokes at the SAME offset, never a second search.
+            dx,dy=cv.minMaxLoc(scores)[3]
+            inset=min(3,h//5)
+            def strokes(tile):
+                return cv.GaussianBlur(tile,(3,3),.85)[inset:-inset,inset:-inset]
+            ref=strokes(self.name)
+            sample=strokes(gray[dy:dy+h,dx:dx+w])
+            matched=(ref.std()>10 and sample.std()>10 and
+                     cv.matchTemplate(sample,ref,cv.TM_CCOEFF_NORMED)[0,0]>=.92)
+        self.streak=self.streak+1 if matched else 0
         # Keep two confirmed samples for up to two frames before entry.
         self.recent=3 if self.streak>=2 else max(0,self.recent-1)
         if self.pending and self.recent:
