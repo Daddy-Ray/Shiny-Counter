@@ -9,7 +9,54 @@ def gba_frame(image):
         image=image[round(h/12):round(h*11/12),round(w/32):round(w*31/32)]
     return e.cv2.resize(image,(240,160))
 
+def valid_wild_target(target):
+    """Validate a grayscale enemy name selected on the 240x160 GBA frame."""
+    if not isinstance(target,(list,tuple)) or len(target)!=5:
+        return False
+    x,y,w,h,data=target
+    if not all(type(n) is int for n in (x,y,w,h)):
+        return False
+    if not (16<=x<=26 and 18<=y<=24 and 10<=w and 6<=h and x+w<=70 and y+h<=33):
+        return False
+    if not isinstance(data,str) or len(data)!=2*w*h:
+        return False
+    try:
+        name=e.np.frombuffer(bytes.fromhex(data),e.np.uint8).reshape(h,w)
+    except ValueError:
+        return False
+    # Reject empty panel backgrounds and isolated marks.
+    ink=name.astype(float)<e.np.percentile(name,90)-45
+    cols=e.np.flatnonzero(ink.any(0))
+    return bool(ink.sum()>=12 and ink.mean()<.75 and cols[-1]-cols[0]>=8 and cols[0]<=7)
+
 class WildDetector(e.Detector):
+    def __init__(self,target=None):
+        super().__init__()
+        self.name=None
+        self.matches=0
+        if target is not None:
+            if not valid_wild_target(target):
+                raise ValueError('请重新框选完整的敌方名字')
+            x,y,w,h,data=target
+            self.name=e.np.frombuffer(bytes.fromhex(data),e.np.uint8).reshape(h,w)
+            self.origin=x,y
+
+    def matches_name(self,gray):
+        cv2,np=e.cv2,e.np
+        x,y=self.origin
+        h,w=self.name.shape
+        left,top=max(16,x-2),max(18,y-2)
+        area=gray[top:min(33,y+h+2),left:min(70,x+w+2)]
+        scores=cv2.matchTemplate(area,self.name,cv2.TM_CCOEFF_NORMED)
+        _,score,_,(dx,dy)=cv2.minMaxLoc(scores)
+        if score<.88:
+            return False
+        # A longer name can share the entire prefix. Allow room for a
+        # gender symbol, but not another glyph beyond it before the level.
+        right=left+dx+w
+        tail=gray[top+dy:top+dy+h,right+9:68]
+        return (tail<170).sum()<4
+
     def feed(self,image):
         cv2,np=e.cv2,e.np
         a=gba_frame(image)
@@ -51,6 +98,10 @@ class WildDetector(e.Detector):
         self.field=self.field+1 if is_field else 0
         self.battle=self.battle+1 if is_battle else 0
         if self.field>=2: self.armed=True
+        if self.name is not None:
+            self.matches=self.matches+1 if self.armed and is_battle and self.matches_name(gray) else 0
+            if self.matches<2:
+                return False
         if self.battle>=2 and self.armed:
             self.armed=False; return True
         return False
@@ -250,6 +301,17 @@ def capture_sources(obs):
  return [x['inputName'] for x in obs.call('GetInputList')['inputs']
          if (x.get('unversionedInputKind') or x.get('inputKind')) in ('window_capture','dshow_input')]
 
+WILD='宝石野外遇敌'
+def targeted(t):
+ return (t.get('method')==WILD and t.get('game',legacy)==legacy and t.get('rule','legacy')=='legacy'
+         and (t.get('wildOnly',False) is not False or 'wildTarget' in t))
+
+def check_target(t):
+ if targeted(t) and not valid_wild_target(t.get('wildTarget')):
+  notice('需要重新采集',f"请编辑「{t['name']}」，重新框选敌方名字后再开始。")
+  return False
+ return True
+
 def worker():
  active={};last=0
  while True:
@@ -269,7 +331,11 @@ def worker():
     except Exception:events.put(('sample',(callback,None)))
    elif op=='start':
     detector=GBA_DETECTORS.get(t.get('method'),WildDetector)
-    if t.get('rule','legacy')!='legacy':detector=lambda:ResearchDetector(t)
+    if targeted(t):
+     target=t.get('wildTarget')
+     if not valid_wild_target(target):raise ValueError('请重新框选完整的敌方名字')
+     detector=lambda:WildDetector(target)
+    elif t.get('rule','legacy')!='legacy':detector=lambda:ResearchDetector(t)
     bounds=[tuple(calibrations[calkey(gameof(t),s)]) for s in t['sources']]
     publish(t);active[t['id']]=(t,[detector() for s in t['sources']],bounds);events.put(('started',t))
    elif op=='pause':
@@ -394,7 +460,7 @@ def page(title):
  pages.append(layer)
  layer.offset=14
  def position():
-  wide=title in ('校准画面','编辑任务','新建任务','自选特征','导出记录')
+  wide=title in ('校准画面','编辑任务','新建任务','自选特征','导出记录','框选敌方名字')
   width=670 if wide else 486
   height=560 if wide or title=='选择闪光头像' else 340 if title=='连接本机 OBS' else 302
   layer.place(relx=.5,rely=.5,anchor=CENTER,y=layer.offset,width=min(width,max(1,app.winfo_width()-32)),height=min(height,max(1,app.winfo_height()-42)))
@@ -613,7 +679,7 @@ def draw(t):
  info=Frame(f,bg=card);info.pack(side=LEFT,fill=X,expand=True)
  title=label(info,('▾  ' if key in expanded else '▸  ')+t['name'],15,fg,True);title.pack(anchor=W)
  method=label(info,t.get('game',legacy)+'  ·  '+str(len(t['sources']))+' 路',9,dim);method.pack(anchor=W)
- desc=label(info,t.get('method','宝石野外遇敌'),9,dim);desc.pack(anchor=W)
+ desc=label(info,t.get('method',WILD)+(' · 仅指定精灵' if targeted(t) else ''),9,dim);desc.pack(anchor=W)
  frame.rounds=desc
  if t.get('rule')=='bw_grass':desc.configure(text=grass_summary(t))
  if t.get('rule')=='horde':desc.configure(text=f"群战  ·  {sum(t['counts'])} 轮 × 5")
@@ -640,6 +706,7 @@ def toggle(t):
  if not t or t['ended'] or t['id'] in pending:return
  if not connected:return config()
  if not t['running']:
+  if not check_target(t):return
   for other in tasks:
    if other is t or other['ended'] or not (other['running'] or other['id'] in pending):continue
    shared=set(t['sources']).intersection(other['sources'])
@@ -874,6 +941,37 @@ def sample_region(form,source,generation,save_region,preview=None,game=legacy):
  if preview is not None:received(preview)
  else:jobs.put(('sample',(source,received)))
 
+def sample_name(source,save_name):
+ panel=page('框选敌方名字')
+ hint=ttk.Label(row(panel),text='正在读取第一路画面…',wraplength=550);hint.pack(anchor=W)
+ def received(image):
+  if not panel.winfo_exists():return
+  if image is None:
+   hint.configure(text='读取失败，请返回检查第一路 OBS 来源后重试。');return
+  img=gba_frame(calibrated(image,source,3,legacy))
+  hint.configure(text='只框选敌方完整名字，不含性别符号和等级。可重新拖框。若名字未显示完整，请返回后重新采集。')
+  zoom=10
+  crop=img[15:36,14:74]
+  view=Canvas(panel,width=600,height=210,highlightthickness=0,cursor='crosshair')
+  view.pack()
+  large=cv2.resize(crop,None,fx=zoom,fy=zoom,interpolation=cv2.INTER_NEAREST)
+  view.photo=PhotoImage(data=base64.b64encode(cv2.imencode('.png',large)[1]))
+  view.create_image(0,0,image=view.photo,anchor=NW)
+  rect=view.create_rectangle(0,0,0,0,width=2,outline='#ff7636')
+  def begin(a):view.coords(rect,a.x,a.y,a.x,a.y)
+  def drag(a):
+   x,y,*_=view.coords(rect);view.coords(rect,x,y,max(0,min(600,a.x)),max(0,min(210,a.y)))
+  view.bind('<Button-1>',begin);view.bind('<B1-Motion>',drag)
+  def accept():
+   x,y,r,b=[round(v/zoom) for v in view.coords(rect)]
+   x,r=sorted((14+x,14+r));y,b=sorted((15+y,15+b))
+   gray=cv2.cvtColor(img,cv2.COLOR_BGR2GRAY)[y:b,x:r]
+   target=[x,y,r-x,b-y,gray.tobytes().hex()]
+   if not valid_wild_target(target):return notice('请重新框选','从名字左上角开始，紧贴完整文字拖到右下角。请检查画面校准，避开空白、性别和等级。')
+   save_name(target);back()
+  btn(panel.footer,'使用这个名字',accept,True)
+ jobs.put(('sample',(source,received)))
+
 def edit(t=None):
  if t and (t['running'] or t['ended'] or t['id'] in pending):return
  if not connected:return config()
@@ -888,6 +986,20 @@ def edit(t=None):
  methods=ttk.Combobox(f,textvariable=method,values=list(catalog[game.get()]),width=37,state='readonly');methods.pack(side=LEFT)
  reference=[t.get('reference') if t else None]
  feedback=ttk.Label(row(w),foreground=dim,wraplength=540);feedback.pack(anchor=W)
+ scope=ttk.Frame(feedback.master)
+ only=BooleanVar(value=bool(t and targeted(t)))
+ target=[t.get('wildTarget') if only.get() else None]
+ ttk.Label(scope,text='计数范围  ').pack(side=LEFT)
+ for title,value in [('全部野生精灵',False),('仅指定精灵',True)]:
+  ttk.Radiobutton(scope,text=title,value=value,variable=only,command=lambda:describe()).pack(side=LEFT,padx=3)
+ def remember_name(data):
+  target[0]=data;describe()
+ def capture_name():
+  source=lines[0][1].get()
+  if source not in sources or not source:return notice('采集名字','请先选择第一路采集来源。')
+  if not missing(legacy,[source],capture_name):sample_name(source,remember_name)
+ take=btn(scope,'采集名字',capture_name)
+ preview=ttk.Label(scope)
  def describe(*args):
   key=catalog[game.get()][method.get()]
   info={'starter':'御三家选择界面按轮计数，切换三只不应加三次','sw':'等待对战操作菜单与敌方血条。训练家战也可能计入。','legacy':'第三世代 · 红宝石、蓝宝石、绿宝石、火红、叶绿','custom':'已保存区域' if reference[0] else '选好来源后，点击下方「采集特征」','horde':'五个敌方血条出现后计 1 轮，总数加 5','sos':'检测双血条重新出现。使用招式后界面恢复可能误计。','pla':'仅统计战斗，不统计地图刷新、群体数量或直接投球','adventure':'粉色选择带走宝可梦页面出现时计 1 轮','egg4':'检测孵化背景和底部消息框','sm':'根据对话框推测进战，战斗内消息可能重复','lg':'根据捕捉菜单判断，不统计连锁成功次数'}
@@ -905,6 +1017,19 @@ def edit(t=None):
    if key=='bw_grass':box.pack(side=LEFT)
    else:box.pack_forget()
   feedback.configure(text=info.get(key,'实验规则，仅计进入战斗的轮数。请从战斗外开始。'))
+  if game.get()==legacy and method.get()==WILD:
+   feedback.pack_forget();scope.pack(anchor=W)
+   take.pack_forget();preview.pack_forget()
+   if only.get():
+    ready=valid_wild_target(target[0])
+    take.configure(text='重新采集' if ready else '采集名字');take.pack(side=LEFT,padx=4)
+    if ready:
+     x,y,width,height,data=target[0]
+     gray=np.frombuffer(bytes.fromhex(data),np.uint8).reshape(height,width)
+     preview.photo=PhotoImage(data=base64.b64encode(cv2.imencode('.png',gray)[1])).zoom(2)
+     preview.configure(image=preview.photo);preview.pack(side=LEFT)
+  else:
+   scope.pack_forget();feedback.pack(anchor=W)
   if key=='custom':sample.pack(side=LEFT,padx=4)
   else:sample.pack_forget()
  def game_changed(*a):
@@ -982,6 +1107,8 @@ def edit(t=None):
   if not name.get().strip() or len(set(ss))!=len(ss) or any(s not in sources for s in ss) or not all(n.isdecimal() for n in ns):return notice('无法保存','请填写名称、选择本任务内不重复的采集来源，并输入非负整数。',parent=w)
   if missing(game.get(),ss,lambda:submit()):return
   rule=catalog[game.get()][method.get()]
+  selected=game.get()==legacy and method.get()==WILD and only.get()
+  if selected and not valid_wild_target(target[0]):return notice('缺少名字','请在目标精灵出战时点击「采集名字」，框选完整的敌方名字。')
   if rule=='custom' and not reference[0]:return notice('缺少特征','请先采集特征。')
   if rule=='bw_grass':
    ds=[v.get().strip() for v in double_values[:num.get()]]
@@ -989,6 +1116,9 @@ def edit(t=None):
     return notice('双打轮数有误','每一路的双打轮数必须在 0 和总轮数之间。')
   u=t if t else dict(id=uuid.uuid4().hex,generation=3,method='宝石野外遇敌',running=False,ended=False)
   u['sprite']='egg' if avatar.get()=='蛋' else str(int(avatar.get()[:3]))
+  if selected:u.update(wildOnly=True,wildTarget=target[0])
+  else:
+   u.pop('wildOnly',None);u.pop('wildTarget',None)
   if rule=='bw_grass':u['doubles']=list(map(int,ds))
   else:u.pop('doubles',None)
   u.update(game=game.get(),generation=int(game.get()[0]),rule=rule,reference=reference[0] if rule=='custom' else None)
@@ -1028,6 +1158,7 @@ def batch(on):
   owners={}
   for t in tasks:
    if t['ended']:continue
+   if not t['running'] and not check_target(t):return
    for s in t['sources']:
     if s in owners:return notice('无法全部开始',f"「{owners[s]}」和「{t['name']}」共用 {s}，请单独启动需要的任务。")
     owners[s]=t['name']
@@ -1186,6 +1317,14 @@ if test:
   games_box,methods_box=[c for c in descendants(form) if isinstance(c,ttk.Combobox)][:2]
   app.update_idletasks();assert games_box.get()==legacy and games_box.winfo_ismapped()
   assert methods_box.get()=='宝石野外遇敌'
+  radios=[c for c in descendants(form) if isinstance(c,ttk.Radiobutton)]
+  assert radios[0].instate(['selected'])
+  radios[1].invoke();app.update_idletasks()
+  assert any(isinstance(c,ttk.Button) and c.cget('text')=='采集名字' and c.winfo_ismapped() for c in descendants(form))
+  radios[0].invoke()
+  assert not targeted(dict(method=WILD))
+  assert targeted(dict(method=WILD,wildOnly=True)) and not valid_wild_target(None)
+  assert not targeted(dict(method=HATCH,wildOnly=True))
   expected=['宝石野外遇敌','宝石孵蛋','宝石定点领取刷闪','火红叶绿野外遇敌','火红叶绿定点领取刷闪']
   assert list(methods_box.cget('values'))==expected+[CUSTOM]
   for method_name in expected:
