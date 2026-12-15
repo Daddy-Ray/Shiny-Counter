@@ -511,7 +511,7 @@ def worker():
   except Exception as ex:
    active.clear();events.put(('offline' if isinstance(ex,OSError) else 'error',str(ex)))
 
-app=Tk();app.title('Shiny Counter   ·   0.10.0-beta.5');app.geometry('880x670');app.minsize(760,510)
+app=Tk();app.title('Shiny Counter   ·   0.10.0-beta.6');app.geometry('880x670');app.minsize(760,510)
 
 pref=rootdir/'theme.txt'
 light=True
