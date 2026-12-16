@@ -257,8 +257,8 @@ assets=bundle/'assets'
 exec(compile((bundle/'src'/'i18n.py').read_text('utf8'),'i18n.py','exec'))
 language_file=(rootdir/'testdata' if test else rootdir)/'language.txt'
 try: language=language_file.read_text('utf8').strip()
-except (OSError,UnicodeError): language='zh' if (rootdir/'data.json').exists() else 'en'
-english=language!='zh' if not test else '--english-test' in sys.argv
+except (OSError,UnicodeError): language='zh'
+english=language=='en' if not test else '--english-test' in sys.argv
 def remember_language(code):
  tmp=language_file.with_suffix('.tmp')
  tmp.write_text(code,encoding='utf8')
@@ -528,7 +528,7 @@ def worker():
   except Exception as ex:
    active.clear();events.put(('offline' if isinstance(ex,OSError) else 'error',str(ex)))
 
-app=Tk();app.title('Shiny Counter   ·   0.10.0-beta.7');app.geometry('880x670');app.minsize(760,510)
+app=Tk();app.title('Shiny Counter   ·   0.10.0-beta.8');app.geometry('880x670');app.minsize(760,510)
 
 pref=rootdir/'theme.txt'
 light=True

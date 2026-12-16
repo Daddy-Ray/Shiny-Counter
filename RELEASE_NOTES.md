@@ -1,17 +1,11 @@
-## Shiny Counter 0.10.0-beta.7
+## 简体中文
 
-### English
+没有语言设置时，Shiny Counter 默认以简体中文启动。若 language.txt 已保存 en，升级后仍显示英文。要切回中文，请点击顶栏的「简体中文」，确认后关闭并重新打开程序。要切换到英文，请点击「English」，确认后重启程序。
 
-Shiny Counter now has an English interface and English names for 905 Pokémon. A fresh installation opens in English. If you bring over an older `data.json` before first launch without a `language.txt` file, the app opens in Chinese. Select **English** or **简体中文** in the top bar, confirm, then restart the app.
+Windows x64 测试版。此版本未运行自检或功能测试。
 
-Download **Shiny-Counter-v0.10.0-beta.7-Windows-x64.zip**, extract the entire archive to a new folder and open **ShinyDesktop.exe**. To upgrade, back up your old folder first and follow **README.md** to bring over your hunts and calibration.
+## English
 
-Switching languages keeps your hunt names and counts. You can still use the English interface with previously supported Chinese game screens. Display language does not change recognition rules or translate captured name templates. If you change the game language or layout, check calibration and capture a new template. Coverage varies by game and language.
+Shiny Counter now opens in Simplified Chinese by default. If language.txt already contains en, the app keeps using English. To switch to English, click **English** in the top bar, confirm, then close and reopen the app. To switch back, click **简体中文**, confirm and restart the app.
 
-### 简体中文
-
-新增英文界面和 905 个宝可梦的英文名称。全新安装首次启动显示英文。若首次启动前已迁入旧版 `data.json` 且没有 `language.txt`，程序会先显示中文。点击顶栏的「简体中文」或「English」，确认后重启程序即可切换。
-
-请完整解压到新目录，双击 **ShinyDesktop.exe**。升级前请先备份旧目录，再按《使用说明.md》迁移任务和校准文件。
-
-切换语言会保留任务名称和计数。英文界面仍可用于原先支持的中文游戏画面。显示语言不会改变识别规则或翻译已采集的名字模板。更换游戏语言或布局后，请检查校准并重新采集名字。尚未覆盖所有游戏和语言组合。
+Windows x64 pre-release. No self-tests or functional tests were run for this version.
