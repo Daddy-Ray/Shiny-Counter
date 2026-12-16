@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "0.10.0-beta.6"
+VERSION = "0.10.0-beta.7"
 NAME = f"Shiny-Counter-v{VERSION}-Windows-x64"
 APP = "ShinyDesktop"
 
@@ -23,7 +23,7 @@ def bundle():
         raise ValueError("Unexpected or missing asset")
     args = [sys.executable, "-m", "PyInstaller", "--clean", "--noconfirm",
             "--onedir", "--windowed", "--name", APP, "--icon", "assets/ShinyCounter.ico"]
-    for item in ("assets:assets", "desktop.py:.", "src/research.py:src",
+    for item in ("assets:assets", "desktop.py:.", "src/research.py:src", "src/i18n.py:src",
                  "src/enemy_panel.png:.", "src/enemy_panel_mask.png:."):
         args.extend(["--add-data", item])
     for mod in ("matplotlib", "scipy", "pandas", "torch", "IPython", "pytest", "PIL"):
@@ -50,14 +50,21 @@ def notices(dest):
 
 def archive():
     src = ROOT / "dist" / APP
-    shutil.copyfile("README.md", src / "使用说明.md")
+    for source, target, link, packaged in (
+        ("README.md", "使用说明.md", "(README.en.md)", "(README.md)"),
+        ("README.en.md", "README.md", "(README.md)", "(使用说明.md)"),
+    ):
+        guide = (ROOT / source).read_text(encoding="utf8")
+        if guide.count(link) != 1:
+            raise ValueError(f"Check language link in {source}")
+        (src / target).write_text(guide.replace(link, packaged), encoding="utf8")
     notices(src / "licenses")
     result = src.parent / (NAME + ".zip")
     with ZipFile(result, "w", ZIP_DEFLATED, compresslevel=6) as z:
         for f in sorted(src.rglob("*")):
             if f.is_file():
                 rel = f.relative_to(src)
-                if rel.parts[0] not in ("_internal", "licenses", APP + ".exe", "使用说明.md"):
+                if rel.parts[0] not in ("_internal", "licenses", APP + ".exe", "README.md", "使用说明.md"):
                     raise ValueError(f"Unexpected file {rel}")
                 z.write(f, Path("Shiny-Counter") / rel)
     digest = hashlib.sha256(result.read_bytes()).hexdigest()
@@ -66,23 +73,29 @@ def archive():
     return result
 
 
-def verify(result):
+def verify(result, english=False):
     with TemporaryDirectory(prefix="计数测试-") as temp:
         with ZipFile(result) as z:
             z.extractall(temp)
         folder = Path(temp) / "Shiny-Counter"
-        run = subprocess.run([folder / (APP + ".exe"), "--selftest"], cwd=folder, timeout=100)
+        args = [folder / (APP + ".exe"), "--selftest"]
+        if english:
+            args.append("--english-test")
+        run = subprocess.run(args, cwd=folder, timeout=100)
         failure = folder / "testdata" / "failure"
-        passed = folder / "testdata" / "passed"
+        passed = folder / "testdata" / ("english-passed" if english else "passed")
         error = folder / "selftest-error.txt"
         if error.exists():
             raise RuntimeError(error.read_text("utf8"))
-        if run.returncode or not passed.exists() or passed.read_text() != "PASS" or failure.stat().st_size:
+        if run.returncode or not passed.exists() or passed.read_text() != "PASS" or (not english and failure.stat().st_size):
             raise RuntimeError(failure.read_text("utf8") if failure.exists() else run.returncode)
-        print("ZIP self-test PASS")
+        print("English self-test PASS" if english else "Chinese self-test PASS")
 
 
 if __name__ == "__main__":
     os.chdir(ROOT)
     bundle()
-    verify(archive())
+    result = archive()
+    verify(result)
+    verify(result, english=True)
+    print("ZIP self-test PASS")

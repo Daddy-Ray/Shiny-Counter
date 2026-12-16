@@ -254,6 +254,20 @@ from pathlib import Path
 import queue,threading,time,os,sys,json,ctypes,uuid,base64,shutil
 test='--selftest' in sys.argv
 assets=bundle/'assets'
+exec(compile((bundle/'src'/'i18n.py').read_text('utf8'),'i18n.py','exec'))
+language_file=(rootdir/'testdata' if test else rootdir)/'language.txt'
+try: language=language_file.read_text('utf8').strip()
+except (OSError,UnicodeError): language='zh' if (rootdir/'data.json').exists() else 'en'
+english=language!='zh' if not test else '--english-test' in sys.argv
+def remember_language(code):
+ tmp=language_file.with_suffix('.tmp')
+ tmp.write_text(code,encoding='utf8')
+ os.replace(tmp,language_file)
+def tr(value):
+ if not english:return value
+ key=value.strip()
+ return value.replace(key,EN[key]) if key in EN else value
+
 exec(compile((bundle/'src'/'research.py').read_text('utf-8-sig'),'research.py','exec'))
 legacy='3 · 宝石／火红叶绿'
 GBA_DETECTORS={'宝石野外遇敌':WildDetector,HATCH:HatchDetector,GIFT:GiftDetector,FR_WILD:FRWild,FR_GIFT:FRGift}
@@ -262,8 +276,11 @@ for choices in GAMES.values():choices[CUSTOM]='custom'
 if test: rootdir=rootdir/'testdata';rootdir.mkdir(exist_ok=True)
 kernel=ctypes.windll.kernel32
 mutex=kernel.CreateMutexW(None,False,'LocalShinyResearch095'+str(test))
-if kernel.GetLastError()==183: msg.showinfo('ShinyCounter','桌面版已运行，请切换到已有窗口。');sys.exit()
+if kernel.GetLastError()==183: msg.showinfo('ShinyCounter',tr('桌面版已运行，请切换到已有窗口。'));sys.exit()
 db=rootdir/'data.json'
+if not test and not language_file.exists():
+ try:remember_language('en' if english else 'zh')
+ except OSError as ex:msg.showwarning('Shiny Counter',str(ex))
 
 tasks=json.loads(db.read_text('utf8')) if db.exists() else []
 for t in tasks:
@@ -456,7 +473,7 @@ def check_target(t):
  game,method=t.get('game',legacy),t.get('method')
  if targeted(t) and (not valid_encounter_target(game,method,t.get('wildTarget'))
                      or t.get('rule','legacy')!=GAMES[game][method]):
-  notice('需要重新采集',f"请编辑「{t['name']}」，重新框选敌方名字后再开始。")
+  notice(tr('需要重新采集'),(f"Edit “{t['name']}” and recapture the full opponent name before starting." if english else f"请编辑「{t['name']}」，重新框选敌方名字后再开始。"))
   return False
  return True
 
@@ -511,7 +528,7 @@ def worker():
   except Exception as ex:
    active.clear();events.put(('offline' if isinstance(ex,OSError) else 'error',str(ex)))
 
-app=Tk();app.title('Shiny Counter   ·   0.10.0-beta.6');app.geometry('880x670');app.minsize(760,510)
+app=Tk();app.title('Shiny Counter   ·   0.10.0-beta.7');app.geometry('880x670');app.minsize(760,510)
 
 pref=rootdir/'theme.txt'
 light=True
@@ -567,14 +584,14 @@ def btn(p,label,fn,go=False,side=LEFT):
  b.pack(side=side,padx=4);return b
 def row(p):
  f=ttk.Frame(p);f.pack(fill=X,padx=16,pady=8);return f
-bar=row(app);state=StringVar(value='未连接 OBS')
+bar=row(app);state=StringVar(value=tr('未连接 OBS'))
 
 charm=PhotoImage(file=str(assets/'counter.png'))
 app.iconphoto(True,charm)
 logo=charm
 ttk.Label(bar,image=logo).pack(side=LEFT)
 
-ttk.Label(bar,text=' Shiny Counter   ',font=('Segoe UI',17,'bold')).pack(side=LEFT)
+ttk.Label(bar,text=' Shiny Counter  ',font=('Segoe UI',14,'bold')).pack(side=LEFT)
 status=ttk.Label(bar,textvariable=state,foreground=dim);status.pack(side=LEFT)
 top=BooleanVar()
 
@@ -588,7 +605,7 @@ def connect(port,pw):
  global connected,credentials,retry_id
  if retry_id is not None:app.after_cancel(retry_id);retry_id=None
  credentials=(port,pw)
- connected=False;state.set('连接中…');jobs.put(('connect',(port,pw)))
+ connected=False;state.set(tr('连接中…'));jobs.put(('connect',(port,pw)))
 # Pages stay inside the existing Tk window. Keep previous forms alive on back.
 pages=[]
 def back(*args):
@@ -606,9 +623,9 @@ def page(title):
  pages.append(layer)
  layer.offset=14
  def position():
-  wide=title in ('校准画面','编辑任务','新建任务','自选特征','导出记录','框选敌方名字')
+  wide=title in tuple(map(tr,('校准画面','编辑任务','新建任务','自选特征','导出记录','框选敌方名字')))
   width=670 if wide else 486
-  height=560 if wide or title=='选择闪光头像' else 340 if title=='连接本机 OBS' else 302
+  height=560 if wide or title==tr('选择闪光头像') else 340 if title==tr('连接本机 OBS') else 302
   layer.place(relx=.5,rely=.5,anchor=CENTER,y=layer.offset,width=min(width,max(1,app.winfo_width()-32)),height=min(height,max(1,app.winfo_height()-42)))
  layer.position=position
  position()
@@ -622,7 +639,7 @@ def page(title):
  else:layer.after(15,animate)
  layer.lift();layer.grab_set()
  head=row(layer)
- previous=btn(head,'‹  返回',back)
+ previous=btn(head,tr('‹  返回'),back)
  ttk.Label(head,text='  '+title,font=('Microsoft YaHei UI',15,'bold')).pack(side=LEFT)
  ttk.Separator(layer).pack(fill=X)
  foot=row(layer);foot.pack_configure(side=BOTTOM)
@@ -672,27 +689,34 @@ def notice(title,text,confirm=None,**kw):
  def accept():
   back()
   if confirm:confirm()
- btn(form.footer,'确认' if confirm else '知道了',accept,True,RIGHT)
+ btn(form.footer,tr('确认') if confirm else tr('知道了'),accept,True,RIGHT)
 def config():
- if pending or any(t['running'] for t in tasks):return notice('连接','请先暂停所有任务')
- w=page('连接本机 OBS')
+ if pending or any(t['running'] for t in tasks):return notice(tr('连接'),tr('请先暂停所有任务'))
+ w=page(tr('连接本机 OBS'))
  saved=credentials or (4455,'')
  port=StringVar(value=str(saved[0]));pw=StringVar(value=saved[1]);remember=BooleanVar(value=settings.exists() or not credentials)
- for label,v in [('端口',port),('密码',pw)]:
+ for label,v in [(tr('端口'),port),(tr('密码'),pw)]:
   f=row(w);ttk.Label(f,text=label).pack(side=LEFT);ttk.Entry(f,textvariable=v,show='*' if v==pw else '').pack(side=LEFT)
- ttk.Checkbutton(row(w),text='用 Windows 加密保存，下次自动连接',variable=remember).pack()
+ ttk.Checkbutton(row(w),text=tr('用 Windows 加密保存，下次自动连接'),variable=remember).pack()
  def submit():
-  if not port.get().isdecimal() or len(port.get())>5 or not 1<=int(port.get())<=65535:return notice('端口有误','请输入 1 至 65535 之间的端口号。')
+  if not port.get().isdecimal() or len(port.get())>5 or not 1<=int(port.get())<=65535:return notice(tr('端口有误'),tr('请输入 1 至 65535 之间的端口号。'))
   args=(int(port.get()),pw.get())
   if remember.get():
    tmp=settings.with_suffix('.tmp')
    tmp.write_bytes(crypt(json.dumps(args).encode()));os.replace(tmp,settings)
   elif settings.exists():settings.unlink()
   back();connect(*args)
- btn(w.footer,'连接并刷新来源',submit,True)
+ btn(w.footer,tr('连接并刷新来源'),submit,True)
 
-btn(bar,'⚙ 连接设置',config,side=RIGHT)
-ttk.Checkbutton(bar,text='窗口置顶',variable=top,command=lambda:app.attributes('-topmost',top.get())).pack(side=RIGHT,padx=12)
+def switch_language():
+ def apply():
+  try:remember_language('zh' if english else 'en')
+  except OSError as ex:return notice(tr('保存失败'),str(ex))
+  notice('Language / 语言','Restart Shiny Counter to apply. 请重启计数器以切换语言。')
+ notice('Language / 语言','下次启动时使用简体中文？' if english else 'Use English next time you open Shiny Counter?',apply)
+btn(bar,'简体中文' if english else 'English',switch_language,side=RIGHT)
+btn(bar,tr('⚙ 连接设置'),config,side=RIGHT)
+ttk.Checkbutton(bar,text=tr('窗口置顶'),variable=top,command=lambda:app.attributes('-topmost',top.get())).pack(side=RIGHT,padx=12)
 nav=row(app)
 
 sheet=e.cv2.imdecode(e.np.fromfile(str(assets/'forest.png'),dtype=e.np.uint8),1)
@@ -714,11 +738,11 @@ def flip():
  global light
  light=not light;theme()
 
- mode.configure(text='☾ 深色' if light else '☀ 浅色')
+ mode.configure(text=tr('☾ 深色') if light else tr('☀ 浅色'))
  for w in (cv,stack,scene):w.configure(bg=bg)
  hint.configure(foreground=dim)
  refresh();forest()
-mode=btn(bar,'☾ 深色' if light else '☀ 浅色',flip,side=RIGHT)
+mode=btn(bar,tr('☾ 深色') if light else tr('☀ 浅色'),flip,side=RIGHT)
 mode.pack_configure(before=status)
 status.pack_configure(fill=X,expand=True)
 
@@ -734,11 +758,12 @@ cv.bind('<Configure>',lambda a:cv.itemconfigure(window,width=a.width))
 stack.bind('<Configure>',lambda a:cv.configure(scrollregion=cv.bbox('all')))
 history=ttk.Frame(app)
 v=ttk.Treeview(history,columns=('name','count','method','input'),show='headings',selectmode='extended')
-for col,label,width in zip(v['columns'],['任务名','总数','刷闪方式','采集来源'],[165,90,220,230]):
+for col,label,width in zip(v['columns'],[tr('任务名'),tr('总数'),tr('刷闪方式'),tr('采集来源')],[145,65,325,165] if english else [165,90,220,230]):
  v.heading(col,text=label);v.column(col,width=width,minwidth=55)
 hs=ttk.Scrollbar(history,command=v.yview);hs.pack(side=RIGHT,fill=Y);v.configure(yscrollcommand=hs.set);v.pack(fill=BOTH,expand=True)
 archive=False;selected=None;expanded=set();pics={};widgets={}
-names=json.loads((assets/'names.json').read_text('utf8'))
+cn_names=json.loads((assets/'names.json').read_text('utf8'))
+names=NAMES_EN if english else cn_names
 ball=PhotoImage(file=str(assets/'ball.png')).zoom(3)
 egg=PhotoImage(file=str(assets/'egg.png'))
 keycolor=egg.get(0,0)
@@ -746,9 +771,9 @@ for y in range(egg.height()):
  for x in range(egg.width()):
   if egg.get(x,y)==keycolor:egg.transparency_set(x,y,True)
 pics.update({'0':ball,'000':ball,'egg':egg.zoom(2)})
-options=['000  精灵球','蛋']+[f'{int(i):03}  {n}' for i,n in names.items()]
+options=[tr('000  精灵球'),tr('蛋')]+[f'{int(i):03}  {n}' for i,n in names.items()]
 def sprite(t):
- return t.get('sprite') or next((i for i,n in names.items() if n in t['name']), '380' if t['name']=='妹妹' else '000')
+ return t.get('sprite') or next((i for i,n in cn_names.items() if n in t['name']), '380' if t['name']=='妹妹' else '000')
 def choose(t,i=0):
  global selected
  selected=(t,i)
@@ -763,15 +788,15 @@ def switch(old=False):
  body.pack_forget();history.pack_forget()
  (history if old else body).pack(fill=BOTH,expand=True,padx=16)
  for i,b in enumerate((live,past)):b.configure(style='Go.TButton' if i==old else 'TButton')
- action.configure(text='删除选中记录' if old else '＋ 新建任务',command=remove if old else edit)
+ action.configure(text=tr('删除选中记录') if old else tr('＋ 新建任务'),command=remove if old else edit)
  refresh()
 def remove():
  ids=set(v.selection())
- if not ids:return notice('历史记录','请先选择记录，可按 Ctrl 或 Shift 多选。')
+ if not ids:return notice(tr('历史记录'),tr('请先选择记录，可按 Ctrl 或 Shift 多选。'))
  def delete():
   tasks[:]=[t for t in tasks if not (t['ended'] and t['id'] in ids)]
   save();refresh()
- notice('删除历史记录',f'确定删除选中的 {len(ids)} 条历史记录？此操作无法撤销。OBS 来源将保留。',delete)
+ notice(tr('删除历史记录'),(f'Delete {len(ids)} selected records? This cannot be undone. OBS sources will be kept.' if english else f'确定删除选中的 {len(ids)} 条历史记录？此操作无法撤销。OBS 来源将保留。'),delete)
 def fold(t):
  choose(t);key=t['id']
  if key in expanded:expanded.remove(key)
@@ -781,14 +806,14 @@ def menu(t,b):
  choose(t)
  form=page(t['name'])
  if t['running'] or t['id'] in pending:
-  ttk.Label(row(form),text='请先暂停任务，再编辑或结束统计。').pack(anchor=W)
+  ttk.Label(row(form),text=tr('请先暂停任务，再编辑或结束统计。')).pack(anchor=W)
   return
- btn(row(form),'编辑任务和头像',lambda:(back(),edit(t)),True)
- btn(row(form),'结束统计',lambda:(back(),end()))
+ btn(row(form),tr('编辑任务和头像'),lambda:(back(),edit(t)),True)
+ btn(row(form),tr('结束统计'),lambda:(back(),end()))
 def label(p,text,size=10,color=fg,bold=False):
  return Label(p,text=text,font=('Microsoft YaHei UI',size,'bold' if bold else 'normal'),fg=color,bg=card)
 def lane_text(t,i):
- if t.get('rule')=='bw_grass':return f"{t['counts'][i]} 轮 · 双打 {t['doubles'][i]} 轮"
+ if t.get('rule')=='bw_grass':return (f"{t['counts'][i]} battles · Doubles: {t['doubles'][i]}" if english else f"{t['counts'][i]} 轮 · 双打 {t['doubles'][i]} 轮")
  return t['counts'][i]
 
 def lane(p,t,i):
@@ -801,7 +826,7 @@ def lane(p,t,i):
  num.configure(cursor='hand2');num.bind('<Button-1>',lambda a:modify(None))
  src=label(f,'▣   '+t['sources'][i],11,highlight if selected==(t,i) else fg,True)
  src.pack(side=LEFT);src.bind('<Button-1>',lambda a:(choose(t,i),refresh()))
- label(f,'  │  '+('监测中' if t['running'] else '已暂停'),10,dim).pack(side=LEFT)
+ label(f,'  │  '+(tr('监测中') if t['running'] else tr('已暂停')),10,dim).pack(side=LEFT)
  return num
 
 def draw(t):
@@ -814,9 +839,9 @@ def draw(t):
   choose(t)
   if not on:expanded.add(key)
   toggle(t)
- run=btn(f,('暂停中…' if on else '启动中…') if busy else 'Ⅱ  暂停' if on else '▶  开始',start,not on,RIGHT)
+ run=btn(f,(tr('暂停中…') if on else tr('启动中…')) if busy else tr('Ⅱ  暂停') if on else tr('▶  开始'),start,not on,RIGHT)
  if busy:run.configure(state=DISABLED)
- label(f,'●  运行中' if on else '●  已暂停',10,highlight if on else dim).pack(side=RIGHT,padx=12)
+ label(f,tr('●  运行中') if on else tr('●  已暂停'),10,highlight if on else dim).pack(side=RIGHT,padx=12)
  total=label(f,total_count(t),27,fg,True);total.pack(side=RIGHT,padx=22)
  icon=sprite(t)
  if icon not in pics:pics[icon]=PhotoImage(file=str(assets/(icon+'.png')))
@@ -824,11 +849,11 @@ def draw(t):
  pic.pack(side=LEFT)
  info=Frame(f,bg=card);info.pack(side=LEFT,fill=X,expand=True)
  title=label(info,('▾  ' if key in expanded else '▸  ')+t['name'],15,fg,True);title.pack(anchor=W)
- method=label(info,t.get('game',legacy)+'  ·  '+str(len(t['sources']))+' 路',9,dim);method.pack(anchor=W)
- desc=label(info,t.get('method',WILD)+(' · 仅指定精灵' if targeted(t) else ''),9,dim);desc.pack(anchor=W)
+ method=label(info,tr(t.get('game',legacy))+'  ·  '+str(len(t['sources']))+(' screen' if english and len(t['sources'])==1 else tr(' 路')),9,dim);method.pack(anchor=W)
+ desc=label(info,tr(t.get('method',WILD))+(tr(' · 仅指定精灵') if targeted(t) else ''),9,dim);desc.configure(wraplength=300 if english else 0);desc.pack(anchor=W)
  frame.rounds=desc
- if t.get('rule')=='bw_grass':desc.configure(text=grass_summary(t))
- if t.get('rule')=='horde':desc.configure(text=f"群战  ·  {sum(t['counts'])} 轮 × 5")
+ if t.get('rule')=='bw_grass':desc.configure(text=(f"Dark grass · {sum(t['counts'])} battles · {sum(t['doubles'])} doubles" if english else grass_summary(t)))
+ if t.get('rule')=='horde':desc.configure(text=(f"Hordes · {sum(t['counts'])} × 5" if english else f"群战  ·  {sum(t['counts'])} 轮 × 5"))
  for w in (pic,info,title,method):
   w.configure(cursor='hand2');w.bind('<Button-1>',lambda a:fold(t))
  nums=[lane(frame,t,i) for i in range(len(t['sources']))] if key in expanded else []
@@ -842,11 +867,11 @@ def refresh():
  if not selected or selected[0] not in active:selected=(active[0],0) if active else None
  for t in active:draw(t)
  if selected:choose(*selected)
- else:ttk.Label(stack,text='点击「＋ 新建任务」开始刷闪',foreground=dim).pack(pady=65)
+ else:ttk.Label(stack,text=tr('点击「＋ 新建任务」开始刷闪'),foreground=dim).pack(pady=65)
  ids={t['id'] for t in tasks if t['ended']}
  for key in set(v.get_children())-ids:v.delete(key)
  for t in tasks:
-  if t['ended'] and not v.exists(t['id']):v.insert('',0,t['id'],values=(t['name'],total_count(t),t.get('method','宝石野外遇敌'),' / '.join(t['sources'])))
+  if t['ended'] and not v.exists(t['id']):v.insert('',0,t['id'],values=(t['name'],total_count(t),tr(t.get('method',WILD)),' / '.join(t['sources'])))
 
 def toggle(t):
  if not t or t['ended'] or t['id'] in pending:return
@@ -856,13 +881,13 @@ def toggle(t):
   for other in tasks:
    if other is t or other['ended'] or not (other['running'] or other['id'] in pending):continue
    shared=set(t['sources']).intersection(other['sources'])
-   if shared:return notice('来源正在使用',f"请先暂停「{other['name']}」，再启动「{t['name']}」。\n共用来源：{'、'.join(sorted(shared))}")
+   if shared:return notice(tr('来源正在使用'),(f"Pause “{other['name']}” before starting “{t['name']}”.\nShared sources: {', '.join(sorted(shared))}" if english else f"请先暂停「{other['name']}」，再启动「{t['name']}」。\n共用来源：{'、'.join(sorted(shared))}"))
   if missing(gameof(t),t['sources'],lambda:toggle(t)):return
  pending.add(t['id']);jobs.put(('pause' if t['running'] else 'start',t));refresh()
 def change(t,i,n,double_delta=0):
  if not t or t['ended']:return
  if n is None:
-  form=page('设置轮数')
+  form=page(tr('设置轮数'))
   ttk.Label(row(form),text=t['name']+'  /  '+t['sources'][i]).pack(anchor=W)
   value=StringVar(value=str(t['counts'][i]))
   entry=ttk.Entry(row(form),textvariable=value);entry.pack(anchor=W);entry.focus_set();entry.selection_range(0,END)
@@ -871,21 +896,21 @@ def change(t,i,n,double_delta=0):
   if grass:
    initial_double=t['doubles'][i]
    extra=StringVar(value=str(initial_double))
-   f=row(form);ttk.Label(f,text='其中双打轮数  ').pack(side=LEFT)
+   f=row(form);ttk.Label(f,text=tr('其中双打轮数  ')).pack(side=LEFT)
    second=ttk.Entry(f,textvariable=extra,width=12);second.pack(side=LEFT)
   def apply_count(*args):
    raw=value.get().strip()
-   if not raw.isdecimal() or len(raw)>15:return notice('轮数有误','请输入非负整数。')
+   if not raw.isdecimal() or len(raw)>15:return notice(tr('轮数有误'),tr('请输入非负整数。'))
    delta=0
    if grass:
     val=extra.get().strip()
     if not val.isdecimal() or len(val)>15 or int(val)>int(raw):
-     return notice('双打轮数有误','双打轮数必须在 0 和总轮数之间。')
+     return notice(tr('双打轮数有误'),tr('双打轮数必须在 0 和总轮数之间。'))
     delta=int(val)-initial_double
    back();change(t,i,int(raw)-initial,delta)
   if grass:second.bind('<Return>',apply_count)
   entry.bind('<Return>',apply_count)
-  btn(form.footer,'保存轮数',apply_count,True)
+  btn(form.footer,tr('保存轮数'),apply_count,True)
   return
  else:n=max(0,t['counts'][i]+n)
  if t.get('rule')=='bw_grass':
@@ -894,8 +919,8 @@ def change(t,i,n,double_delta=0):
  if t['id'] in widgets:
   _,_,total,nums=widgets[t['id']]
   total.configure(text=total_count(t))
-  if t.get('rule')=='horde':widgets[t['id']][0].rounds.configure(text=f"群战  ·  {sum(t['counts'])} 轮 × 5")
-  if t.get('rule')=='bw_grass':widgets[t['id']][0].rounds.configure(text=grass_summary(t))
+  if t.get('rule')=='horde':widgets[t['id']][0].rounds.configure(text=(f"Hordes · {sum(t['counts'])} × 5" if english else f"群战  ·  {sum(t['counts'])} 轮 × 5"))
+  if t.get('rule')=='bw_grass':widgets[t['id']][0].rounds.configure(text=(f"Dark grass · {sum(t['counts'])} battles · {sum(t['doubles'])} doubles" if english else grass_summary(t)))
   if nums:nums[i].configure(text=lane_text(t,i))
  if connected:jobs.put(('publish',t))
 calfile=rootdir/'calibration-v2.json'
@@ -953,22 +978,22 @@ def suggest_bounds(image,game):
 
 def calibrate(source,done,preview=None,game=legacy):
  key=calkey(game,source)
- if not source:return notice('校准画面','请先选择采集来源。')
+ if not source:return notice(tr('校准画面'),tr('请先选择采集来源。'))
  if any(gameof(t)==game and source in t['sources'] and (t['running'] or t['id'] in pending) for t in tasks):
-  return notice('来源正在使用','请先暂停使用此来源的任务，再调整识别区域。')
- pane=page('校准画面')
- ttk.Label(pane,text=game+'    /    '+source,foreground=dim).pack()
- ttk.Label(pane,text='请检查黄框是否完整覆盖游戏画面。若有偏差，请拖动边角调整，避开黑边和下屏。',wraplength=570).pack(pady=4)
+  return notice(tr('来源正在使用'),tr('请先暂停使用此来源的任务，再调整识别区域。'))
+ pane=page(tr('校准画面'))
+ ttk.Label(pane,text=tr(game)+'    /    '+source,foreground=dim,wraplength=570).pack()
+ ttk.Label(pane,text=tr('请检查黄框是否完整覆盖游戏画面。若有偏差，请拖动边角调整，避开黑边和下屏。'),wraplength=570).pack(pady=4)
  images=ttk.Frame(pane);images.pack(pady=6)
  left=ttk.Frame(images);left.pack(side=LEFT,padx=4)
  right=ttk.Frame(images);right.pack(side=LEFT,padx=4)
- ttk.Label(left,text='采集画面 · 拖动调整').pack()
- ttk.Label(right,text='识别预览').pack()
+ ttk.Label(left,text=tr('采集画面 · 拖动调整')).pack()
+ ttk.Label(right,text=tr('识别预览')).pack()
  view=Canvas(left,width=356,height=236,bg='#151923',highlightthickness=0,cursor='crosshair')
  view.pack()
  result=Canvas(right,width=208,height=236,bg='#151923',highlightthickness=0)
  result.pack()
- statusline=StringVar(value='读取画面中…')
+ statusline=StringVar(value=tr('读取画面中…'))
  ttk.Label(pane,textvariable=statusline).pack()
  tools=row(pane)
  statebox={}
@@ -990,11 +1015,11 @@ def calibrate(source,done,preview=None,game=legacy):
    shown=cv2.resize(piece,(max(1,round((r-l)*scale)),max(1,round((b-t)*scale))))
    result.photo=PhotoImage(data=base64.b64encode(cv2.imencode('.png',shown)[1]))
    result.delete('all');result.create_image(104,118,image=result.photo)
-  statusline.set(f'识别区 {r-l} × {b-t}    左 {l}   上 {t}   右 {w-r}   下 {h-b}    拖动边缘微调，框内拖动重画')
+  statusline.set((f'Crop {r-l} × {b-t}  L {l}  T {t}  R {w-r}  B {h-b}   Drag edges to adjust or drag inside to redraw.' if english else f'识别区 {r-l} × {b-t}    左 {l}   上 {t}   右 {w-r}   下 {h-b}    拖动边缘微调，框内拖动重画'))
  def received(im):
   if not pane.winfo_exists():return
   if im is None or im.max()<28:
-   statusline.set('没有读到有效画面，请切换到游戏后刷新。');return
+   statusline.set(tr('没有读到有效画面，请切换到游戏后刷新。'));return
   h,w=im.shape[:2];s=min(342/w,222/h)
   x,y=(356-w*s)/2,(236-h*s)/2
   statebox.update(size=(w,h),geometry=(x,y,s),raw=im,auto=suggest_bounds(im,game))
@@ -1021,7 +1046,7 @@ def calibrate(source,done,preview=None,game=legacy):
   if coords[2]-coords[0]>=16 and coords[3]-coords[1]>=16:draw(coords)
  view.bind('<Button-1>',start);view.bind('<B1-Motion>',drag)
  def fetch():
-  statebox.clear();view.delete('all');result.delete('all');statusline.set('读取画面中…')
+  statebox.clear();view.delete('all');result.delete('all');statusline.set(tr('读取画面中…'))
   if preview is not None:received(preview)
   else:jobs.put(('sample',(source,received)))
  def store():
@@ -1030,44 +1055,44 @@ def calibrate(source,done,preview=None,game=legacy):
   updated=dict(calibrations);updated[key]=[n/m for n,m in zip(statebox['bounds'],(w,h,w,h))]
   try:
    tmp=calfile.with_suffix('.tmp');tmp.write_text(json.dumps(updated,ensure_ascii=False),'utf8');os.replace(tmp,calfile)
-  except OSError as ex:return notice('保存失败',str(ex))
+  except OSError as ex:return notice(tr('保存失败'),str(ex))
   calibrations[key]=updated[key]
   back();done()
  def detect():
   if preview is not None:received(preview)
   else:
-   statebox.clear();view.delete('all');result.delete('all');statusline.set('重新检测中…')
+   statebox.clear();view.delete('all');result.delete('all');statusline.set(tr('重新检测中…'))
    def refreshed(im):
     received(im)
     if pane.winfo_exists() and 'auto' in statebox:draw(statebox['auto'])
    jobs.put(('sample',(source,refreshed)))
- btn(tools,'重新检测',detect)
- btn(tools,'完整画面',lambda:'size' in statebox and draw([0,0,*statebox['size']]))
- btn(tools,'恢复默认',lambda:'auto' in statebox and draw(statebox['auto']))
- btn(pane.footer,'确认并保存',store,True,RIGHT)
+ btn(tools,tr('重新检测'),detect)
+ btn(tools,tr('完整画面'),lambda:'size' in statebox and draw([0,0,*statebox['size']]))
+ btn(tools,tr('恢复默认'),lambda:'auto' in statebox and draw(statebox['auto']))
+ btn(pane.footer,tr('确认并保存'),store,True,RIGHT)
  fetch()
 
 def source_button(parent,var,game):
  def update(*a):
   ok=calkey(game.get(),var.get()) in calibrations
   tag='Saved.TButton' if ok else 'Pending.TButton'
-  button.configure(text='● 已校准' if ok else '● 待校准',style=tag)
+  button.configure(text=tr('● 已校准') if ok else tr('● 待校准'),style=tag)
   style.configure(tag,foreground=('#157450' if light else '#95edb8') if ok else ('#925400' if light else '#ffce54'))
- button=btn(parent,'待校准',lambda:calibrate(var.get(),update,game=game.get()))
+ button=btn(parent,tr('待校准'),lambda:calibrate(var.get(),update,game=game.get()))
  var.trace_add('write',update);game.trace_add('write',update);update()
  def selected(event):missing(game.get(),[var.get()],update)
  return selected
 
 def sample_region(form,source,generation,save_region,preview=None,game=legacy):
- if not source:return notice('采集特征','请先选择第一路采集来源。')
- panel=page('自选特征')
- hint=ttk.Label(row(panel),text='正在读取第一路画面…');hint.pack(anchor=W)
+ if not source:return notice(tr('采集特征'),tr('请先选择第一路采集来源。'))
+ panel=page(tr('自选特征'))
+ hint=ttk.Label(row(panel),text=tr('正在读取第一路画面…'),wraplength=540);hint.pack(anchor=W)
  def received(image):
   if not panel.winfo_exists():return
   if image is None:
-   hint.configure(text='读取失败，请检查 OBS 采集来源。');return
+   hint.configure(text=tr('读取失败，请检查 OBS 采集来源。'));return
   img=screen(calibrated(image,source,generation,game),generation)
-  hint.configure(text='拖框选择每轮只出现一次的固定图标或文字，避开精灵和变化的数字。')
+  hint.configure(text=tr('拖框选择每轮只出现一次的固定图标或文字，避开精灵和变化的数字。'))
   view=Canvas(panel,width=576,height=324,bg=card,highlightthickness=0,cursor='crosshair')
   view.pack()
   view.photo=PhotoImage(data=base64.b64encode(cv2.imencode('.png',cv2.resize(img,(576,324)))[1]))
@@ -1081,19 +1106,19 @@ def sample_region(form,source,generation,save_region,preview=None,game=legacy):
    x,y,r,b=[round(v/1.8) for v in view.coords(rect)]
    x,r=sorted((x,r));y,b=sorted((y,b))
    region=cv2.cvtColor(img,cv2.COLOR_BGR2GRAY)[y:b,x:r]
-   if r-x<12 or b-y<6 or region.std()<12:return notice('特征过小','请框选更大、明暗变化更明显的区域。')
+   if r-x<12 or b-y<6 or region.std()<12:return notice(tr('特征过小'),tr('请框选更大、明暗变化更明显的区域。'))
    save_region([x,y,r-x,b-y,region.tobytes().hex()]);back()
-  btn(panel.footer,'使用框选区域',accept,True)
+  btn(panel.footer,tr('使用框选区域'),accept,True)
  if preview is not None:received(preview)
  else:jobs.put(('sample',(source,received)))
 
 def sample_name(source,game,method,save_name):
- panel=page('框选敌方名字')
- hint=ttk.Label(row(panel),text='正在读取第一路画面…',wraplength=550);hint.pack(anchor=W)
+ panel=page(tr('框选敌方名字'))
+ hint=ttk.Label(row(panel),text=tr('正在读取第一路画面…'),wraplength=550);hint.pack(anchor=W)
  def received(image):
   if not panel.winfo_exists():return
   if image is None:
-   hint.configure(text='读取失败，请返回检查第一路 OBS 来源后重试。');return
+   hint.configure(text=tr('读取失败，请返回检查第一路 OBS 来源后重试。'));return
   img=calibrated(image,source,int(game[0]),game)
   frame=wild_frame(img,game,method)
   height,width=frame.shape[:2]
@@ -1101,8 +1126,8 @@ def sample_name(source,game,method,save_name):
   view.pack()
   action=btn(panel.footer,'',None,True)
   def show(left=0,top=0,right=width,bottom=height,precise=False):
-   hint.configure(text='只框选敌方完整名字，不含性别符号和等级。可重新拖框。' if precise else
-                  '先拖框圈住敌方名字及周围少量空白，放大后再精确框选。')
+   hint.configure(text=tr('只框选敌方完整名字，不含性别符号和等级。可重新拖框。') if precise else
+                  tr('先拖框圈住敌方名字及周围少量空白，放大后再精确框选。'))
    w,h=right-left,bottom-top
    scale=min(600/w,240/h,10 if precise else 1.5)
    vw,vh=round(w*scale),round(h*scale)
@@ -1121,46 +1146,47 @@ def sample_name(source,game,method,save_name):
     x,r=sorted(left+round(v*w/vw) for v in (x,r))
     y,b=sorted(top+round(v*h/vh) for v in (y,b))
     if not precise:
-     if r-x<4 or b-y<3:return notice('请重新框选','请拖框圈住完整名字。')
+     if r-x<4 or b-y<3:return notice(tr('请重新框选'),tr('请拖框圈住完整名字。'))
      return show(max(0,x-5),max(0,y-4),min(width,r+5),min(height,b+4),True)
     try:target=sample_wild_target(img,game,method,x,y,r-x,b-y)
-    except ValueError as exc:return notice('请重新框选',str(exc)+'。请检查校准，避开空白、性别和等级。')
+    except ValueError as exc:return notice(tr('请重新框选'),tr(str(exc))+tr('。请检查校准，避开空白、性别和等级。'))
     save_name(target);back()
-   action.configure(text='使用这个名字' if precise else '放大选区',command=accept)
+   action.configure(text=tr('使用这个名字') if precise else tr('放大选区'),command=accept)
   if method==WILD:show(14,15,74,36,True)
   else:
-   btn(panel.footer,'返回全图',show)
+   btn(panel.footer,tr('返回全图'),show)
    show()
  jobs.put(('sample',(source,received)))
 
 def edit(t=None):
  if t and (t['running'] or t['ended'] or t['id'] in pending):return
  if not connected:return config()
- w=page('编辑任务' if t else '新建任务')
+ w=page(tr('编辑任务') if t else tr('新建任务'))
  name=StringVar(value=t['name'] if t else '');num=IntVar(value=len(t['sources']) if t else 1)
  catalog=edit_games(t)
  game=StringVar(value=t.get('game',legacy) if t else legacy)
  method=StringVar(value=edit_method(t) if t else next(iter(catalog[game.get()])))
- f=row(w);ttk.Label(f,text='游戏版本  ').pack(side=LEFT)
- games=ttk.Combobox(f,textvariable=game,values=list(catalog),width=37,state='readonly');games.pack(side=LEFT)
- f=row(w);ttk.Label(f,text='刷闪方式  ').pack(side=LEFT)
- methods=ttk.Combobox(f,textvariable=method,values=list(catalog[game.get()]),width=37,state='readonly');methods.pack(side=LEFT)
+ f=row(w);ttk.Label(f,text=tr('游戏版本  ')).pack(side=LEFT)
+ games=ttk.Combobox(f,values=list(map(tr,catalog)),width=46 if english else 37,state='readonly');games.pack(side=LEFT)
+ f=row(w);ttk.Label(f,text=tr('刷闪方式  ')).pack(side=LEFT)
+ methods=ttk.Combobox(f,values=list(map(tr,catalog[game.get()])),width=46 if english else 37,state='readonly');methods.pack(side=LEFT)
+ games.set(tr(game.get()));methods.set(tr(method.get()))
  reference=[t.get('reference') if t else None]
  feedback=ttk.Label(row(w),foreground=dim,wraplength=540);feedback.pack(anchor=W)
  scope=ttk.Frame(feedback.master)
  only=BooleanVar(value=bool(t and targeted(t)))
  target=[t.get('wildTarget') if only.get() else None]
  context=(game.get(),method.get())
- ttk.Label(scope,text='计数范围  ').pack(side=LEFT)
- for title,value in [('全部野生精灵',False),('仅指定精灵',True)]:
+ ttk.Label(scope,text=tr('计数范围  ')).pack(side=LEFT)
+ for title,value in [(tr('全部野生精灵'),False),(tr('仅指定精灵'),True)]:
   ttk.Radiobutton(scope,text=title,value=value,variable=only,command=lambda:describe()).pack(side=LEFT,padx=3)
  def remember_name(data):
   target[0]=data;describe()
  def capture_name():
   source=lines[0][1].get()
-  if source not in sources or not source:return notice('采集名字','请先选择第一路采集来源。')
+  if source not in sources or not source:return notice(tr('采集名字'),tr('请先选择第一路采集来源。'))
   if not missing(game.get(),[source],capture_name):sample_name(source,game.get(),method.get(),remember_name)
- take=btn(scope,'采集名字',capture_name)
+ take=btn(scope,tr('采集名字'),capture_name)
  preview=ttk.Label(scope)
  def describe(*args):
   nonlocal context
@@ -1168,21 +1194,21 @@ def edit(t=None):
    context=(game.get(),method.get())
    target[0]=None;only.set(False)
   key=catalog[game.get()][method.get()]
-  info={'starter':'御三家选择界面按轮计数，切换三只不应加三次','sw':'等待对战操作菜单与敌方血条。训练家战也可能计入。','legacy':'第三世代 · 红宝石、蓝宝石、绿宝石、火红、叶绿','custom':'已保存区域' if reference[0] else '选好来源后，点击下方「采集特征」','horde':'五个敌方血条出现后计 1 轮，总数加 5','sos':'检测双血条重新出现。使用招式后界面恢复可能误计。','pla':'仅统计战斗，不统计地图刷新、群体数量或直接投球','adventure':'粉色选择带走宝可梦页面出现时计 1 轮','egg4':'检测孵化背景和底部消息框','sm':'根据对话框推测进战，战斗内消息可能重复','lg':'根据捕捉菜单判断，不统计连锁成功次数'}
-  info['gb']='VC · 从战斗外开始，检测野生宝可梦登场和队伍图标，仅计轮。'
-  info['stats1']=info['stats2']='VC · 领取后打开能力信息第一页，停留约 1 秒。每轮只检查一次。'
-  info['egg2']='VC · 在孵蛋前开始，破壳后的结果画面请停留约 1 秒。'
-  info['bd']='从战斗外开始，操作菜单出现计 1 轮。训练家战也可能计入。'
-  info['bd_start']='在打开公文包前开始。选中御三家后，在确认画面停留约 1 秒，首战操作菜单出现计 1 轮。'
-  info['statsBD']='领取后打开宝可梦信息第一页，停留约 1 秒。每轮只检查一次。'
-  info['eggBD']='在孵蛋前开始，破壳后的结果画面请停留约 1 秒。'
-  info['raid']='请在进入红白组队界面前启动。首领登场计 1 场，胜负均计，取消组队不计。'
-  info['egg8']='在孵蛋动画开始前启动。破壳后进入金色画面时计 1 只，无需停留在结果对话框。'
-  info['bw_grass']='每场计 1 轮，双打额外加 1 只。总轮数包含双打轮数。'
+  info={'starter':tr('御三家选择界面按轮计数，切换三只不应加三次'),'sw':tr('等待对战操作菜单与敌方血条。训练家战也可能计入。'),'legacy':tr('第三世代 · 红宝石、蓝宝石、绿宝石、火红、叶绿'),'custom':tr('已保存区域') if reference[0] else tr('选好来源后，点击下方「采集特征」'),'horde':tr('五个敌方血条出现后计 1 轮，总数加 5'),'sos':tr('检测双血条重新出现。使用招式后界面恢复可能误计。'),'pla':tr('仅统计战斗，不统计地图刷新、群体数量或直接投球'),'adventure':tr('粉色选择带走宝可梦页面出现时计 1 轮'),'egg4':tr('检测孵化背景和底部消息框'),'sm':tr('根据对话框推测进战，战斗内消息可能重复'),'lg':tr('根据捕捉菜单判断，不统计连锁成功次数')}
+  info['gb']=tr('VC · 从战斗外开始，检测野生宝可梦登场和队伍图标，仅计轮。')
+  info['stats1']=info['stats2']=tr('VC · 领取后打开能力信息第一页，停留约 1 秒。每轮只检查一次。')
+  info['egg2']=tr('VC · 在孵蛋前开始，破壳后的结果画面请停留约 1 秒。')
+  info['bd']=tr('从战斗外开始，操作菜单出现计 1 轮。训练家战也可能计入。')
+  info['bd_start']=tr('在打开公文包前开始。选中御三家后，在确认画面停留约 1 秒，首战操作菜单出现计 1 轮。')
+  info['statsBD']=tr('领取后打开宝可梦信息第一页，停留约 1 秒。每轮只检查一次。')
+  info['eggBD']=tr('在孵蛋前开始，破壳后的结果画面请停留约 1 秒。')
+  info['raid']=tr('请在进入红白组队界面前启动。首领登场计 1 场，胜负均计，取消组队不计。')
+  info['egg8']=tr('在孵蛋动画开始前启动。破壳后进入金色画面时计 1 只，无需停留在结果对话框。')
+  info['bw_grass']=tr('每场计 1 轮，双打额外加 1 只。总轮数包含双打轮数。')
   for box in double_boxes:
    if key=='bw_grass':box.pack(side=LEFT)
    else:box.pack_forget()
-  feedback.configure(text=info.get(key,'实验规则，仅计进入战斗的轮数。请从战斗外开始。'))
+  feedback.configure(text=info.get(key,tr('实验规则，仅计进入战斗的轮数。请从战斗外开始。')))
   if supports_wild_target(*context):
    if key=='legacy':feedback.pack_forget()
    else:feedback.pack(anchor=W)
@@ -1190,7 +1216,7 @@ def edit(t=None):
    take.pack_forget();preview.pack_forget()
    if only.get():
     ready=valid_encounter_target(*context,target[0])
-    take.configure(text='重新采集' if ready else '采集名字');take.pack(side=LEFT,padx=4)
+    take.configure(text=tr('重新采集') if ready else tr('采集名字'));take.pack(side=LEFT,padx=4)
     if ready:
      x,y,width,height,data=target[0]
      gray=np.frombuffer(bytes.fromhex(data),np.uint8).reshape(height,width)
@@ -1204,17 +1230,20 @@ def edit(t=None):
   else:sample.pack_forget()
  def game_changed(*a):
   reference[0]=None
-  methods.configure(values=list(catalog[game.get()]));methods.current(0);describe()
- games.bind('<<ComboboxSelected>>',game_changed);methods.bind('<<ComboboxSelected>>',describe)
- f=row(w);ttk.Label(f,text='任务名  ').pack(side=LEFT);ttk.Entry(f,textvariable=name,width=25).pack(side=LEFT)
+  game.set(list(catalog)[games.current()])
+  methods.configure(values=list(map(tr,catalog[game.get()])));methods.current(0);method_changed()
+ def method_changed(*a):
+  method.set(list(catalog[game.get()])[methods.current()]);describe()
+ games.bind('<<ComboboxSelected>>',game_changed);methods.bind('<<ComboboxSelected>>',method_changed)
+ f=row(w);ttk.Label(f,text=tr('任务名  ')).pack(side=LEFT);ttk.Entry(f,textvariable=name,width=25).pack(side=LEFT)
 
  ident=sprite(t) if t else '0'
- avatar=StringVar(value='蛋' if ident=='egg' else options[int(ident)+1] if int(ident) else options[0])
- f=row(w);ttk.Label(f,text='闪光头像  ').pack(side=LEFT)
+ avatar=StringVar(value=tr('蛋') if ident=='egg' else options[int(ident)+1] if int(ident) else options[0])
+ f=row(w);ttk.Label(f,text=tr('闪光头像  ')).pack(side=LEFT)
  def pick():
-  pop=page('选择闪光头像')
+  pop=page(tr('选择闪光头像'))
   query=StringVar()
-  ttk.Label(row(pop),text='输入中文名或图鉴编号').pack(anchor=W)
+  ttk.Label(row(pop),text=tr('输入中文名或图鉴编号')).pack(anchor=W)
   search=ttk.Entry(row(pop),textvariable=query,width=30);search.pack(fill=X);search.focus_set()
   area=row(pop)
   style.configure('Picker.Treeview',rowheight=50)
@@ -1237,7 +1266,7 @@ def edit(t=None):
   def populate(*a):
    listing.delete(*listing.get_children())
    for i,title in enumerate(options):
-    if query.get().strip() in title:listing.insert('',END,str(i),text='   '+title)
+    if query.get().strip().casefold() in title.casefold():listing.insert('',END,str(i),text='   '+title)
    if listing.get_children():
     listing.selection_set(listing.get_children()[0]);listing.yview_moveto(0);visible(0,1)
   def dismiss():
@@ -1247,25 +1276,25 @@ def edit(t=None):
     avatar.set(options[int(listing.selection()[0])]);picker.configure(text=avatar.get()+'   ▾');dismiss()
   query.trace_add('write',populate);populate()
   listing.bind('<Double-1>',accept);listing.bind('<Return>',accept);search.bind('<Return>',accept)
-  btn(pop.footer,'使用选中头像',accept,True)
+  btn(pop.footer,tr('使用选中头像'),accept,True)
  picker=btn(f,avatar.get()+'   ▾',pick)
 
- f=row(w);ttk.Label(f,text='屏幕数量  ').pack(side=LEFT);box=ttk.Combobox(f,textvariable=num,values=list(range(1,7)),state='disabled' if t else 'readonly',width=4);box.pack(side=LEFT)
- ttk.Label(row(w),text='自动校准可能有误差，请检查预览框。若未框准游戏画面，请点击「校准」手动调整。',foreground=dim,wraplength=540,justify=LEFT).pack(anchor=W)
+ f=row(w);ttk.Label(f,text=tr('屏幕数量  ')).pack(side=LEFT);box=ttk.Combobox(f,textvariable=num,values=list(range(1,7)),state='disabled' if t else 'readonly',width=4);box.pack(side=LEFT)
+ ttk.Label(row(w),text=tr('自动校准可能有误差，请检查预览框。若未框准游戏画面，请点击「校准」手动调整。'),foreground=dim,wraplength=540,justify=LEFT).pack(anchor=W)
  lines=[];double_boxes=[];double_values=[]
  for i in range(6):
   f=ttk.Frame(w);s=StringVar(value=t['sources'][i] if t and i<num.get() else '');n=StringVar(value=str(t['counts'][i]) if t and i<num.get() else '0')
-  ttk.Label(f,text=f'第 {i+1} 路  ').pack(side=LEFT);source_box=ttk.Combobox(f,textvariable=s,values=sources,state='readonly',width=17);source_box.pack(side=LEFT);ttk.Label(f,text='  轮数 ').pack(side=LEFT);ttk.Entry(f,textvariable=n,width=8).pack(side=LEFT);lines.append((f,s,n))
+  ttk.Label(f,text=(f'Screen {i+1}  ' if english else f'第 {i+1} 路  ')).pack(side=LEFT);source_box=ttk.Combobox(f,textvariable=s,values=sources,state='readonly',width=13 if english else 17);source_box.pack(side=LEFT);ttk.Label(f,text=tr('  轮数 ')).pack(side=LEFT);ttk.Entry(f,textvariable=n,width=8).pack(side=LEFT);lines.append((f,s,n))
   extra=StringVar(value=str(t['doubles'][i]) if t and t.get('rule')=='bw_grass' and i<num.get() else '0')
   df=ttk.Frame(f);double_boxes.append(df);double_values.append(extra)
-  ttk.Label(df,text='  其中双打 ').pack(side=LEFT);ttk.Entry(df,textvariable=extra,width=6).pack(side=LEFT)
+  ttk.Label(df,text=tr('  其中双打 ')).pack(side=LEFT);ttk.Entry(df,textvariable=extra,width=6).pack(side=LEFT)
   source_box.bind('<<ComboboxSelected>>',source_button(f,s,game))
  footer=w.footer
  def remember(region):reference[0]=region;describe()
  def capture_feature():
   source=lines[0][1].get()
   if not missing(game.get(),[source],capture_feature):sample_region(w,source,int(game.get()[0]),remember,game=game.get())
- sample=btn(footer,'采集特征',capture_feature)
+ sample=btn(footer,tr('采集特征'),capture_feature)
  describe()
  def show(*a):
   for i,(f,s,n) in enumerate(lines):
@@ -1274,19 +1303,19 @@ def edit(t=None):
  box.bind('<<ComboboxSelected>>',show);show()
  def submit():
   ss=[s.get() for f,s,n in lines[:num.get()]];ns=[n.get() for f,s,n in lines[:num.get()]]
-  if not name.get().strip() or len(set(ss))!=len(ss) or any(s not in sources for s in ss) or not all(n.isdecimal() for n in ns):return notice('无法保存','请填写名称、选择本任务内不重复的采集来源，并输入非负整数。',parent=w)
+  if not name.get().strip() or len(set(ss))!=len(ss) or any(s not in sources for s in ss) or not all(n.isdecimal() for n in ns):return notice(tr('无法保存'),tr('请填写名称、选择本任务内不重复的采集来源，并输入非负整数。'),parent=w)
   if missing(game.get(),ss,lambda:submit()):return
   rule=catalog[game.get()][method.get()]
   selected=supports_wild_target(game.get(),method.get()) and only.get()
   if selected and (context!=(game.get(),method.get()) or not valid_encounter_target(*context,target[0])):
-   return notice('缺少名字','请在目标精灵出战时点击「采集名字」，框选完整的敌方名字。')
-  if rule=='custom' and not reference[0]:return notice('缺少特征','请先采集特征。')
+   return notice(tr('缺少名字'),tr('请在目标精灵出战时点击「采集名字」，框选完整的敌方名字。'))
+  if rule=='custom' and not reference[0]:return notice(tr('缺少特征'),tr('请先采集特征。'))
   if rule=='bw_grass':
    ds=[v.get().strip() for v in double_values[:num.get()]]
    if any(not v.isdecimal() or len(v)>15 or int(v)>int(n) for n,v in zip(ns,ds)):
-    return notice('双打轮数有误','每一路的双打轮数必须在 0 和总轮数之间。')
+    return notice(tr('双打轮数有误'),tr('每一路的双打轮数必须在 0 和总轮数之间。'))
   u=t if t else dict(id=uuid.uuid4().hex,generation=3,method='宝石野外遇敌',running=False,ended=False)
-  u['sprite']='egg' if avatar.get()=='蛋' else str(int(avatar.get()[:3]))
+  u['sprite']='egg' if avatar.get()==tr('蛋') else str(int(avatar.get()[:3]))
   if selected:u.update(wildOnly=True,wildTarget=target[0])
   else:
    u.pop('wildOnly',None);u.pop('wildTarget',None)
@@ -1297,31 +1326,31 @@ def edit(t=None):
   if not t:tasks.append(u)
   save();back();choose(u);expanded.add(u['id']);switch();cv.yview_moveto(0)
   if t:jobs.put(('publish',u))
- btn(footer,'保存任务',submit,True)
+ btn(footer,tr('保存任务'),submit,True)
 def end():
  t=current()
  if not t or t['ended'] or t['running'] or t['id'] in pending:return
  def finish():
   t['ended']=True;save();refresh()
- notice('结束统计','将「'+t['name']+'」移入历史记录？',finish)
+ notice(tr('结束统计'),tr('将「')+t['name']+tr('」移入历史记录？'),finish)
 def export():
- form=page('导出记录')
- folder=rootdir/'导出记录'
- path=StringVar(value=str(folder/('刷闪记录-'+time.strftime('%Y%m%d-%H%M%S')+'.json')))
- ttk.Label(row(form),text='保存位置（可直接粘贴文件夹路径或完整 JSON 文件名）').pack(anchor=W)
+ form=page(tr('导出记录'))
+ folder=rootdir/('Exports' if english else '导出记录')
+ path=StringVar(value=str(folder/(tr('刷闪记录-')+time.strftime('%Y%m%d-%H%M%S')+'.json')))
+ ttk.Label(row(form),text=tr('保存位置（可直接粘贴文件夹路径或完整 JSON 文件名）')).pack(anchor=W)
  field=ttk.Entry(row(form),textvariable=path);field.pack(fill=X);field.xview_moveto(1)
  def write():
   try:
    dest=Path(path.get().strip().strip('"'))
-   if not dest.is_absolute():return notice('导出记录','请输入完整路径。')
-   if dest.is_dir():dest=dest/('刷闪记录-'+time.strftime('%Y%m%d-%H%M%S')+'.json')
-   if dest.suffix.lower()!='.json':return notice('导出记录','文件名需要以 .json 结尾。')
+   if not dest.is_absolute():return notice(tr('导出记录'),tr('请输入完整路径。'))
+   if dest.is_dir():dest=dest/(tr('刷闪记录-')+time.strftime('%Y%m%d-%H%M%S')+'.json')
+   if dest.suffix.lower()!='.json':return notice(tr('导出记录'),tr('文件名需要以 .json 结尾。'))
    if dest.parent==folder:folder.mkdir(exist_ok=True)
    with dest.open('x',encoding='utf8') as out:json.dump(tasks,out,ensure_ascii=False,indent=2)
-  except FileExistsError:return notice('导出记录','文件已存在，请更换文件名。')
-  except (OSError,ValueError) as ex:return notice('导出失败',str(ex))
-  back();notice('导出成功',str(dest))
- btn(form.footer,'保存记录',write,True)
+  except FileExistsError:return notice(tr('导出记录'),tr('文件已存在，请更换文件名。'))
+  except (OSError,ValueError) as ex:return notice(tr('导出失败'),str(ex))
+  back();notice(tr('导出成功'),str(dest))
+ btn(form.footer,tr('保存记录'),write,True)
 
 def batch(on):
  if not connected:return config()
@@ -1331,18 +1360,18 @@ def batch(on):
    if t['ended']:continue
    if not t['running'] and not check_target(t):return
    for s in t['sources']:
-    if s in owners:return notice('无法全部开始',f"「{owners[s]}」和「{t['name']}」共用 {s}，请单独启动需要的任务。")
+    if s in owners:return notice(tr('无法全部开始'),(f"“{owners[s]}” and “{t['name']}” share {s}. Start one hunt at a time." if english else f"「{owners[s]}」和「{t['name']}」共用 {s}，请单独启动需要的任务。"))
     owners[s]=t['name']
   for t in tasks:
    if not t['ended'] and not t['running'] and missing(gameof(t),t['sources'],lambda:batch(True)):return
  for t in tasks:
   if not t['ended'] and t['running']!=on:toggle(t)
 
-live=btn(nav,'▣  当前任务',switch);past=btn(nav,'◷  历史记录',lambda:switch(True))
-action=btn(nav,'＋ 新建任务',edit,True,RIGHT)
-btn(bottom,'▶  全部开始',lambda:batch(True),True);btn(bottom,'Ⅱ  全部暂停',lambda:batch(False))
-btn(bottom,'导出记录',export,side=RIGHT)
-hint=ttk.Label(bottom,text='  F6 开始 / 暂停   F7 −1   F8 +1',foreground=dim);hint.pack(side=LEFT)
+live=btn(nav,tr('▣  当前任务'),switch);past=btn(nav,tr('◷  历史记录'),lambda:switch(True))
+action=btn(nav,tr('＋ 新建任务'),edit,True,RIGHT)
+btn(bottom,tr('▶  全部开始'),lambda:batch(True),True);btn(bottom,tr('Ⅱ  全部暂停'),lambda:batch(False))
+btn(bottom,tr('导出记录'),export,side=RIGHT)
+hint=ttk.Label(bottom,text=tr('  F6 开始 / 暂停   F7 −1   F8 +1'),foreground=dim);hint.pack(side=LEFT)
 app.bind('<MouseWheel>',wheel)
 # Scrolling a long task form must not silently change a source.
 def wheel_over_choice(event):
@@ -1353,22 +1382,22 @@ def pump():
  global connected,sources,retry_id
  while not events.empty():
   op,v=events.get()
-  if op=='connected':connected=True;sources=v;state.set('已连接 OBS  ·  '+str(len(v))+' 路来源')
+  if op=='connected':connected=True;sources=v;state.set(tr('已连接 OBS  ·  ')+str(len(v))+(' source' if english and len(v)==1 else tr(' 路来源')))
   elif op=='offline':
    connected=False;pending.clear()
    was_active=any(t['running'] for t in tasks)
    for t in tasks:t['running']=False
    if was_active:save()
-   state.set('等待 OBS · 自动重连')
+   state.set(tr('等待 OBS · 自动重连'))
    if credentials and retry_id is None:retry_id=app.after(4000,retry_obs)
   elif op=='text_unavailable':
    task,reason=v
    pending.discard(task['id']);task['running']=False
-   save();refresh();notice('无法显示计数',f"「{task['name']}」已暂停。{reason}")
+   save();refresh();notice(tr('无法显示计数'),(f"“{task['name']}” paused. {tr(reason)}" if english else f"「{task['name']}」已暂停。{reason}"))
   elif op=='error':
-   connected=False;pending.clear();state.set('已断开 · 请重新连接')
+   connected=False;pending.clear();state.set(tr('已断开 · 请重新连接'))
    for t in tasks:t['running']=False
-   save();refresh();notice('已暂停统计',v)
+   save();refresh();notice(tr('已暂停统计'),tr(v))
   elif op=='sample':v[0](v[1]);continue
   elif op=='mapped':save();continue
   elif op=='hit':
@@ -1390,7 +1419,7 @@ def close():
  save();app.destroy()
 app.protocol('WM_DELETE_WINDOW',close)
 switch()
-if test:
+if test and not english:
  def failure(kind,value,tb):
   lines=[]
   while tb:
@@ -1708,7 +1737,40 @@ if test:
   assert not (rootdir/'failure').read_text('utf8')
   (rootdir/'passed').write_text('PASS');close()
  app.after(500,check)
+elif test:
+ def controls(parent):
+  for child in parent.winfo_children():
+   yield child
+   yield from controls(child)
+ def click_en(text):
+  app.update_idletasks()
+  next(c for c in controls(pages[-1]) if isinstance(c,ttk.Button) and text in c.cget('text')).invoke()
+ assert len(names)==905 and names['1']=='Bulbasaur' and names['905']=='Enamorus'
+ connected=True;sources[:]=['任务名'];tasks.clear()
+ for size in ('880x670','760x510'):
+  app.geometry(size);app.update()
+  edit();form=pages[-1].form
+  boxes=[c for c in controls(form) if isinstance(c,ttk.Combobox)]
+  for index,game_key in enumerate(GAMES):
+   boxes[0].current(index);boxes[0].event_generate('<<ComboboxSelected>>')
+   assert boxes[0].get()==tr(game_key)!=game_key
+   for j,key in enumerate(GAMES[game_key]):
+    boxes[1].current(j);boxes[1].event_generate('<<ComboboxSelected>>')
+    assert boxes[1].get()==tr(key)!=key
+  app.update_idletasks();assert form.footer.winfo_ismapped()
+  back()
+ edit();form=pages[-1].form
+ next(c for c in controls(form) if type(c)==ttk.Entry).insert(0,'历史记录')
+ next(c for c in controls(form) if isinstance(c,ttk.Combobox) and tuple(c.cget('values'))==('任务名',)).set('任务名')
+ calibrations[calkey(legacy,'任务名')]=[0,0,1,1]
+ click_en('Poké Ball');click_en('Use icon');click_en('Save hunt')
+ saved=json.loads(db.read_text('utf8'))[0]
+ assert (saved['game'],saved['method'],saved['sources'],saved['name'])==(legacy,WILD,['任务名'],'历史记录')
+ edit(saved);click_en('Save hunt')
+ export();back();config();back()
+ (rootdir/'english-passed').write_text('PASS')
+ app.destroy();sys.exit()
 elif settings.exists():
  try:connect(*json.loads(crypt(settings.read_bytes(),True)))
- except Exception:state.set('请重新配置连接')
+ except Exception:state.set('Check OBS settings' if english else '请重新配置连接')
 threading.Thread(target=worker,daemon=True).start();pump();app.mainloop()

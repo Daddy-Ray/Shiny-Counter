@@ -1,36 +1,17 @@
-## Shiny Counter 0.10.0-beta.6
+## Shiny Counter 0.10.0-beta.7
 
-Windows x64 公开测试版。以下为相对 beta.4.2 的主要变化。
+### English
 
-### 野外遇敌可以只统计指定精灵
+Shiny Counter now has an English interface and English names for 905 Pokémon. A fresh installation opens in English. If you bring over an older `data.json` before first launch without a `language.txt` file, the app opens in Chinese. Select **English** or **简体中文** in the top bar, confirm, then restart the app.
 
-第一至第八世代共 13 个普通野外遇敌选项支持「仅指定精灵」。默认仍统计「全部野生精灵」，旧任务无需重新设置。
+Download **Shiny-Counter-v0.10.0-beta.7-Windows-x64.zip**, extract the entire archive to a new folder and open **ShinyDesktop.exe**. To upgrade, back up your old folder first and follow **README.md** to bring over your hunts and calibration.
 
-1. 校准第一路 OBS 来源。在新建或编辑任务时选择「仅指定精灵」，等第一路敌方名字显示完整后，点击「采集名字」。
-2. 「宝石野外遇敌」直接显示放大的名字区域。其他支持的选项先在全图圈住名字和少量空白，点击「放大选区」。
-3. 紧贴文字框住完整敌名，避开血条、性别符号和等级。点击「使用这个名字」，核对预览后保存。
+Switching languages keeps your hunt names and counts. You can still use the English interface with previously supported Chinese game screens. Display language does not change recognition rules or translate captured name templates. If you change the game language or layout, check calibration and capture a new template. Coverage varies by game and language.
 
-各路共用第一路的名字图像模板，请保持语言、字体和布局一致。更换缩放、裁剪或语言后，建议重新校准并采集名字。相似字形和模糊画面可能影响识别。
+### 简体中文
 
-「野外／钓鱼／定点」等合并选项不能区分同一入口下的野外和定点战斗，名字匹配时都可能计入。单独列出的特殊模式、孵蛋和领取仍按原规则计数。
+新增英文界面和 905 个宝可梦的英文名称。全新安装首次启动显示英文。若首次启动前已迁入旧版 `data.json` 且没有 `language.txt`，程序会先显示中文。点击顶栏的「简体中文」或「English」，确认后重启程序即可切换。
 
-### 遇敌计数修复
+请完整解压到新目录，双击 **ShinyDesktop.exe**。升级前请先备份旧目录，再按《使用说明.md》迁移任务和校准文件。
 
-- 《红宝石／蓝宝石／绿宝石》和《火红／叶绿》修复了从背包或队伍页面返回同一场野外战斗时可能重复计数的问题。
-- 《黑／白／黑２／白２》普通野外遇敌改为核对敌方血条，减少进出建筑时的误计。指定精灵模式调整了名字匹配时机，减少血条滑入时的漏计。
-
-### 珍钻复刻和 VC 实验功能
-
-- 《晶灿钻石／明亮珍珠》支持进战、御三家首战、定点领取及孵蛋。普通进战以战斗操作菜单出现为准，训练家战也可能计入。
-- VC 第一、二世代支持进战、御三家和定点领取，第二世代另支持孵蛋。校准时只保留完整游戏画面。领取后按任务提示打开能力信息第一页，避免重复查看。
-- 新建任务列表不再提供《传说 阿尔宙斯》，已有任务仍可使用和编辑。
-
-部分场景已用录像回放核对，指定名字测试使用同一录像采集的模板。尚未覆盖所有游戏、语言、采集设备和旧模板。珍钻复刻与 VC 仍需更多连续实机录像验证，请先手动核对几轮。
-
-### 安装与 OBS
-
-关闭旧版并备份原目录。下载 **Shiny-Counter-v0.10.0-beta.6-Windows-x64.zip**，完整解压到新的可写目录，保留 _internal 文件夹，双击 **ShinyDesktop.exe**。同名 .zip.sha256 文件用于核对下载完整性。任务和校准迁移方法见程序目录中的《使用说明.md》。
-
-使用 obs-websocket 5。沿用 beta.4.2 的文字来源兼容处理，按 OBS 支持情况选择 GDI+ 或 FreeType 2，仅在 OBS 明确返回 207（尚未就绪）时短暂重试。已在 OBS 28 至 33 的部分版本上验证文字来源兼容性。
-
-请使用与 OBS 现有来源和来源组都不同的任务名。与来源组同名时，文字来源可能创建失败。遇到这种情况请更改任务名，再重新启动任务。
+切换语言会保留任务名称和计数。英文界面仍可用于原先支持的中文游戏画面。显示语言不会改变识别规则或翻译已采集的名字模板。更换游戏语言或布局后，请检查校准并重新采集名字。尚未覆盖所有游戏和语言组合。
